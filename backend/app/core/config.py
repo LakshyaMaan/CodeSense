@@ -1,0 +1,51 @@
+from typing import List
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    ENVIRONMENT: str = "development"
+    LOG_LEVEL: str = "INFO"
+    DEBUG: bool = True
+
+    # Server Binding
+    API_HOST: str = "127.0.0.1"
+    API_PORT: int = 8000
+
+    # Security & CORS
+    CORS_ORIGINS: List[str] = [
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    ]
+    ALLOWED_HOSTS: List[str] = ["127.0.0.1", "localhost"]
+
+    # PostgreSQL Database
+    POSTGRES_USER: str = "codesense_admin"
+    POSTGRES_PASSWORD: str = "codesense_secure_dev_password_2026"
+    POSTGRES_DB: str = "codesense_db"
+    POSTGRES_HOST: str = "127.0.0.1"
+    POSTGRES_PORT: int = 5432
+    DATABASE_URL: str = Field(
+        default="postgresql+asyncpg://codesense_admin:codesense_secure_dev_password_2026@127.0.0.1:5432/codesense_db"
+    )
+
+    # Ollama LLM Service
+    OLLAMA_HOST: str = "http://127.0.0.1:11434"
+    OLLAMA_MODEL: str = "qwen2.5-coder:7b"
+    OLLAMA_TIMEOUT_SECONDS: float = 60.0
+
+    # Sandboxed Runner
+    DOCKER_RUNNER_IMAGE: str = "codesense-runner:latest"
+    EXECUTION_TIMEOUT_SOFT_SECONDS: float = 5.0
+    EXECUTION_TIMEOUT_HARD_SECONDS: float = 5.5
+    EXECUTION_MEMORY_LIMIT: str = "256m"
+    EXECUTION_CPU_QUOTA: float = 1.0
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
