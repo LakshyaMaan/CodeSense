@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
 from app.core.config import settings
-from app.core.database import Base
+from app.db.base import Base
+import app.models  # Ensure all 12 models are imported into Base.metadata
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

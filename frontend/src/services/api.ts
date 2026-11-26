@@ -23,6 +23,7 @@ const API_BASE = 'http://127.0.0.1:8000/api/v1';
 
 class CodeSenseApiClient {
   private isLiveBackendAvailable: boolean = false;
+  private currentSubmissionId: string | null = null;
 
   constructor() {
     this.checkHealth();
@@ -30,9 +31,7 @@ class CodeSenseApiClient {
 
   async checkHealth(): Promise<boolean> {
     try {
-      const res = await fetch('http://127.0.0.1:8000/health', {
-        headers: { host: '127.0.0.1:8000' }
-      });
+      const res = await fetch('http://127.0.0.1:8000/health');
       this.isLiveBackendAvailable = res.ok;
       return res.ok;
     } catch {
@@ -45,13 +44,78 @@ class CodeSenseApiClient {
     return this.isLiveBackendAvailable;
   }
 
+  getCurrentSubmissionId(): string | null {
+    return this.currentSubmissionId;
+  }
+
+  // --- Backend Persistence Endpoints ---
+
+  async createSubmission(sourceCode: string, languageVersion: string = 'Python 3.12'): Promise<any> {
+    try {
+      const res = await fetch(`${API_BASE}/submissions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source_code: sourceCode,
+          language_version: languageVersion,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        this.currentSubmissionId = data.id;
+        return data;
+      }
+    } catch (err) {
+      console.warn('Backend createSubmission failed:', err);
+    }
+    return null;
+  }
+
+  async getSubmissions(limit: number = 20, offset: number = 0): Promise<any[]> {
+    try {
+      const res = await fetch(`${API_BASE}/submissions?limit=${limit}&offset=${offset}`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('Backend getSubmissions failed:', err);
+    }
+    return [];
+  }
+
+  async getSubmission(id: string): Promise<any | null> {
+    try {
+      const res = await fetch(`${API_BASE}/submissions/${id}`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn(`Backend getSubmission(${id}) failed:`, err);
+    }
+    return null;
+  }
+
+  async getDefaultWorkspace(): Promise<any | null> {
+    try {
+      const res = await fetch(`${API_BASE}/workspaces/default`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('Backend getDefaultWorkspace failed:', err);
+    }
+    return null;
+  }
+
   // 1. Sandboxed Code Execution
   async executeCode(code: string): Promise<ExecutionRunResult> {
+    // Record submission to backend if live
     if (this.isLiveBackendAvailable) {
+      this.createSubmission(code).catch(() => {});
       try {
         const res = await fetch(`${API_BASE}/execution/run`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', host: '127.0.0.1:8000' },
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code, timeout_seconds: 5.0, memory_limit: '256m' }),
         });
         if (res.ok) {

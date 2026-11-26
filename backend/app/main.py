@@ -1,7 +1,22 @@
-from fastapi import FastAPI, Request, Response
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from app.core.config import settings
+from app.core.logging import setup_logging, logger
+from app.core.exceptions import register_exception_handlers
+from app.middleware.correlation import CorrelationIdMiddleware
+from app.middleware.size_limit import PayloadSizeLimitMiddleware
+from app.middleware.security import LocalSecurityMiddleware
+from app.api.v1.router import api_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    setup_logging()
+    logger.info("Initializing CodeSense Backend (Option A: Single-User Local Engine)...")
+    logger.info(f"Allowed Hosts: {settings.ALLOWED_HOSTS} | CORS Origins: {settings.CORS_ORIGINS}")
+    yield
+    logger.info("CodeSense Backend shutdown complete.")
 
 
 def create_app() -> FastAPI:
@@ -11,26 +26,18 @@ def create_app() -> FastAPI:
         version="1.0.0",
         docs_url="/docs" if settings.DEBUG else None,
         redoc_url="/redoc" if settings.DEBUG else None,
+        lifespan=lifespan,
     )
 
-    # Host Header Validation Middleware (Defends against DNS rebinding)
-    @app.middleware("http")
-    async def validate_host_header(request: Request, call_next):
-        host = request.headers.get("host", "").split(":")[0]
-        if host not in settings.ALLOWED_HOSTS:
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "type": "https://codesense.dev/errors/invalid-host",
-                    "title": "Invalid Host Header",
-                    "status": 400,
-                    "detail": f"Host '{host}' is not permitted by CodeSense security policy.",
-                },
-            )
-        response: Response = await call_next(request)
-        return response
+    # 1. Register RFC 9457 Global Exception Handlers
+    register_exception_handlers(app)
 
-    # CORS Configuration
+    # 2. Register Middleware (Order matters: Execution is outer -> inner)
+    app.add_middleware(CorrelationIdMiddleware)
+    app.add_middleware(PayloadSizeLimitMiddleware)
+    app.add_middleware(LocalSecurityMiddleware)
+
+    # 3. CORS Configuration
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.CORS_ORIGINS,
@@ -39,8 +46,12 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    # 4. Include Versioned API Routes
+    app.include_router(api_router)
+
+    # 5. Top-level convenience health route
     @app.get("/health", tags=["System"])
-    async def health_check():
+    async def top_level_health():
         return {
             "status": "HEALTHY",
             "version": "1.0.0",
