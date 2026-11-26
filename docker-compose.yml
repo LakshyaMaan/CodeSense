@@ -1,24 +1,106 @@
-version: '3.8'
-
 services:
   db:
     image: postgres:15-alpine
     container_name: codesense_postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: codesense_admin
-      POSTGRES_PASSWORD: codesense_secure_dev_password_2026
-      POSTGRES_DB: codesense_db
+      POSTGRES_USER: ${POSTGRES_USER:-codesense_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codesense_secure_dev_password_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-codesense_db}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U codesense_admin -d codesense_db"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-codesense_admin} -d ${POSTGRES_DB:-codesense_db}"]
       interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: codesense_ollama
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:11434:11434"
+    volumes:
+      # Reuses existing local ollama_data volume containing pre-pulled qwen2.5-coder:3b
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  runner-image:
+    build:
+      context: ./docker/runner
+      dockerfile: Dockerfile
+    image: ${DOCKER_RUNNER_IMAGE:-codesense-runner:latest}
+    container_name: codesense_runner_builder
+    command: ["python3", "-c", "import sys, pytest; print('CodeSense Runner Image Ready:', sys.version, 'Pytest', pytest.__version__)"]
+    restart: "no"
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: codesense_backend
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DEBUG: ${DEBUG:-true}
+      POSTGRES_USER: ${POSTGRES_USER:-codesense_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-codesense_secure_dev_password_2026}
+      POSTGRES_DB: ${POSTGRES_DB:-codesense_db}
+      POSTGRES_HOST: db
+      POSTGRES_PORT: 5432
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-codesense_admin}:${POSTGRES_PASSWORD:-codesense_secure_dev_password_2026}@db:5432/${POSTGRES_DB:-codesense_db}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5-coder:3b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-120.0}
+      AI_CONTEXT_BUDGET_TOKENS: ${AI_CONTEXT_BUDGET_TOKENS:-3000}
+      DOCKER_RUNNER_IMAGE: ${DOCKER_RUNNER_IMAGE:-codesense-runner:latest}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      # Documented privileged boundary required to launch isolated sandbox containers.
+      # Never mounted into ephemeral codesense-runner execution containers.
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+      runner-image:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: codesense_frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/healthz || exit 1"]
+      interval: 10s
       timeout: 5s
       retries: 5
 
 volumes:
   postgres_data:
     driver: local
+  ollama_data:
+    external: true

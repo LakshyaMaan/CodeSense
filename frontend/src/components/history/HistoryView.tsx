@@ -32,6 +32,11 @@ export const HistoryView: React.FC = () => {
         </div>
 
         {/* History List */}
+        {history.length === 0 ? (
+          <div className="bg-bg-panel p-8 rounded border border-border-subtle text-center text-xs text-text-muted">
+            No persisted submissions recorded yet. Run or analyze Python code in the Workspace to record PostgreSQL history.
+          </div>
+        ) : (
         <div className="space-y-3">
           {history.map((item: SubmissionHistoryItem) => (
             <div
@@ -88,6 +93,7 @@ export const HistoryView: React.FC = () => {
             </div>
           ))}
         </div>
+        )}
       </div>
     </div>
   );

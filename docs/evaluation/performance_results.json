@@ -1,0 +1,72 @@
+{
+  "environment": {
+    "host_ram_approx": "15.7 GB",
+    "host_gpu": "NVIDIA GeForce RTX 2050 (4GB VRAM)",
+    "ollama_runtime": "Docker Desktop WSL2 (CPU fallback active in container)",
+    "model": "qwen2.5-coder:3b"
+  },
+  "backend_and_sandbox": {
+    "health_endpoint": {
+      "samples": 5,
+      "avg_ms": 3.0,
+      "median_ms": 0.0,
+      "p95_ms": 15.0,
+      "max_ms": 15.0
+    },
+    "postgres_db_readiness": {
+      "samples": 5,
+      "avg_ms": 18.8,
+      "median_ms": 16.0,
+      "p95_ms": 32.0,
+      "max_ms": 32.0
+    },
+    "submission_create_api": {
+      "samples": 5,
+      "avg_ms": 34.0,
+      "median_ms": 31.0,
+      "p95_ms": 46.0,
+      "max_ms": 46.0
+    },
+    "static_analysis_quality_pipeline": {
+      "samples": 5,
+      "avg_ms": 593.8,
+      "median_ms": 594.0,
+      "p95_ms": 640.0,
+      "max_ms": 640.0
+    },
+    "docker_sandbox_execution": {
+      "samples": 5,
+      "avg_ms": 794.2,
+      "median_ms": 797.0,
+      "p95_ms": 891.0,
+      "max_ms": 891.0
+    },
+    "docker_2x_concurrent_ms": 968.0
+  },
+  "ollama_inference": {
+    "model": "qwen2.5-coder:3b",
+    "cold_or_first_ms": 2875.0,
+    "warm_second_ms": 1813.0,
+    "tokens_per_sec": [
+      14.46,
+      14.97
+    ],
+    "sse_ttft_ms": 11968.0,
+    "sse_total_ms": 11968.0,
+    "sse_token_events": 30
+  },
+  "container_resource_snapshot": [
+    {
+      "name": "codesense_ollama",
+      "cpu": "0.92%",
+      "mem_usage": "2.892GiB / 7.599GiB",
+      "mem_pct": "38.06%"
+    },
+    {
+      "name": "codesense_postgres",
+      "cpu": "0.02%",
+      "mem_usage": "39.27MiB / 7.599GiB",
+      "mem_pct": "0.50%"
+    }
+  ]
+}

@@ -125,6 +125,22 @@ class CodeSenseApiClient {
     return [];
   }
 
+  async getSubmissionHistory(limit: number = 30, offset: number = 0): Promise<any[] | null> {
+    if (!this.isLiveBackendAvailable) {
+      await this.checkHealth();
+    }
+    if (!this.isLiveBackendAvailable) return null;
+    try {
+      const res = await fetch(`${API_BASE}/history/submissions?limit=${limit}&offset=${offset}`);
+      if (res.ok) {
+        return await res.json();
+      }
+    } catch (err) {
+      console.warn('Backend getSubmissionHistory failed:', err);
+    }
+    return null;
+  }
+
   async getSubmission(id: string): Promise<any | null> {
     try {
       const res = await fetch(`${API_BASE}/submissions/${id}`);

@@ -150,8 +150,28 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     setOllamaStatus(status);
   };
 
+  const refreshHistory = async () => {
+    const items = await apiService.getSubmissionHistory(30, 0);
+    if (items && Array.isArray(items)) {
+      const mapped: SubmissionHistoryItem[] = items.map((it: any) => ({
+        id: it.id,
+        sessionId: it.session_id,
+        timestamp: it.timestamp ? new Date(it.timestamp).toLocaleString() : 'Unknown',
+        codeSnippet: it.code_snippet || '',
+        fullCode: it.full_code || '',
+        lineCount: Number(it.line_count ?? 0),
+        qualityScore: it.quality_score !== null && it.quality_score !== undefined ? Number(it.quality_score) : 0,
+        executionStatus: it.execution_status === 'SUCCESS' ? 'SUCCESS' : 'ERROR',
+        issuesCount: Number(it.issues_count ?? 0),
+        durationMs: Number(it.duration_ms ?? 0),
+      }));
+      setHistory(mapped);
+    }
+  };
+
   useEffect(() => {
     refreshOllamaStatus();
+    refreshHistory();
   }, []);
 
   const registerEditorNavigator = (fn: (line: number, column?: number) => void) => {
@@ -208,6 +228,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         durationMs: res.durationMs,
       };
       setHistory((prev) => [newHistoryItem, ...prev]);
+      refreshHistory();
     } finally {
       setIsRunning(false);
     }
@@ -241,6 +262,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     } finally {
       setIsAnalyzing(false);
       setAnalysisMessage('');
+      refreshHistory();
     }
   };
 
@@ -259,6 +281,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     } finally {
       setIsAnalyzing(false);
       setAnalysisMessage('');
+      refreshHistory();
     }
   };
 

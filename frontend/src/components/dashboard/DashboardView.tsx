@@ -9,7 +9,7 @@ import {
 import { CODE_EXAMPLES } from '../../services/mockData';
 
 export const DashboardView: React.FC = () => {
-  const { setViewMode, loadExample, qualityData, history } = useWorkspace();
+  const { setViewMode, loadExample, qualityData, history, ollamaStatus } = useWorkspace();
 
   return (
     <div className="flex-1 bg-bg-main overflow-y-auto p-8 select-none">
@@ -51,8 +51,8 @@ export const DashboardView: React.FC = () => {
               isDegraded={qualityData.isDegraded}
             />
             <div className="text-[11px] text-text-muted border-t border-border-subtle pt-2 flex items-center justify-between font-mono">
-              <span>Pylint: {qualityData.metrics.pylintScore}/10</span>
-              <span>Maintainability: {qualityData.metrics.maintainabilityIndex}</span>
+              <span>Pylint: {qualityData.metrics.pylintScore !== null ? `${qualityData.metrics.pylintScore}/10` : 'N/A'}</span>
+              <span>Maintainability: {qualityData.metrics.maintainabilityIndex !== null ? qualityData.metrics.maintainabilityIndex : 'N/A'}</span>
             </div>
           </div>
 
@@ -89,20 +89,24 @@ export const DashboardView: React.FC = () => {
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-text-secondary">Target LLM Model:</span>
-                <span className="font-mono text-accent-ai font-medium">Qwen2.5-Coder:7b</span>
+                <span className="font-mono text-accent-ai font-medium">{ollamaStatus.configured_model}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-text-secondary">Inference Provider:</span>
-                <span className="font-mono text-text-primary">Local Ollama Runtime</span>
+                <span className="font-mono text-text-primary">
+                  Local Ollama ({ollamaStatus.available ? 'READY' : ollamaStatus.status})
+                </span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="text-text-secondary">Token Budgeting:</span>
-                <span className="font-mono text-text-primary">AST Slicing Guard</span>
+                <span className="font-mono text-text-primary">AST Slicing Guard (3000)</span>
               </div>
             </div>
             <div className="text-[11px] text-text-muted border-t border-border-subtle pt-2 flex items-center justify-between">
-              <span>Host GPU: RTX 2050</span>
-              <Badge variant="ai">Local LLM</Badge>
+              <span>Local Deployment (Option A)</span>
+              <Badge variant={ollamaStatus.available ? 'ai' : 'medium'}>
+                {ollamaStatus.available ? 'Local LLM Ready' : 'AI Offline'}
+              </Badge>
             </div>
           </div>
         </div>
