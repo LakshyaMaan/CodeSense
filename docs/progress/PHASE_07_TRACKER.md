@@ -30,7 +30,7 @@
 | P7-05 | Deterministic Composite Quality Scoring Engine (Clamped Formula & Degradation) | Completed | `backend/app/services/scoring_engine.py`. Exact formula `0.40×S_pylint + 0.30×S_mi + 0.15×S_cc + 0.15×S_sec`, clamping, syntax error deferral (`UNAVAILABLE_SYNTAX_ERROR`), proportional weight renormalization (`DEGRADED_PARTIAL`). 99% coverage. |
 | P7-06 | Static Engine Automated Test Suite & Metric Benchmarking | Completed | `backend/tests/test_static_analysis.py` (16 tests) + 22 core tests = 38 passed in 8.63s; 92% coverage across Phase 7 modules. |
 | P7-07 | Analyzer Resiliency, Proportional Renormalization & Degraded State Verification | Completed | Verified in `test_scoring_degraded_weight_renormalization` and `test_orchestrator_partial_failure_degradation`. |
-| P7-08 | Database Persistence Integration | Completed (InMemory Test Harness) | Wired `AnalysisRepository` and `QualityRepository` in `/api/v1/quality` and `/api/v1/review`; tested via `InMemoryAsyncSession` (note: live PostgreSQL container on `127.0.0.1:5432` was stopped following environment restart). |
+| P7-08 | Database Persistence Integration | Completed | Verified against live PostgreSQL (`postgres:15-alpine`, `codesense_db`) in `backend/tests/test_phase7_postgres_integration.py` (4/4 passed): `analysis_runs`, `analyzer_findings`, `quality_scores`, `DEGRADED_PARTIAL` persistence, API retrieval, `chk_qs_composite_range` rejection, and atomic transaction rollback. |
 | P7-09 | Real Analysis API Endpoints | Completed | `POST /api/v1/quality`, `POST /api/v1/analysis/run`, `POST /api/v1/review`, `GET /api/v1/analysis/{id}/findings`, `GET /api/v1/submissions/{id}/analysis`, `GET /api/v1/submissions/{id}/quality`. |
 | P7-10 | Frontend Review & Quality Integration | Completed | `frontend/src/services/api.ts`, `CodeEditor.tsx` (line navigation), `ReviewPanel.tsx` (clickable findings, snippets, deterministic provenance), `QualityPanel.tsx` (breakdown, weights, degraded banner). `npm run build` passed. |
 
@@ -71,9 +71,12 @@
 - `backend/app/repositories/analysis_repo.py`
 - `backend/app/repositories/quality_repo.py`
 - `backend/app/schemas/quality.py`
+- `backend/app/schemas/submission.py`
 - `backend/app/api/v1/endpoints/analysis.py`
+- `backend/app/api/v1/endpoints/submissions.py`
 - `backend/tests/conftest.py`
 - `backend/tests/test_static_analysis.py`
+- `backend/tests/test_phase7_postgres_integration.py`
 - `frontend/src/types/analysis.ts`
 - `frontend/src/services/api.ts`
 - `frontend/src/context/WorkspaceContext.tsx`
@@ -88,16 +91,25 @@
 
 ## Verification and Testing
 
-### 1. Backend Pytest Suite
+### 1. Live PostgreSQL Persistence & Transaction Verification
 Command:
 ```powershell
-.venv\Scripts\pytest tests/test_static_analysis.py tests/test_analysis_quality.py tests/test_chat_sse.py tests/test_health.py tests/test_migrations.py tests/test_security.py tests/test_submissions.py tests/test_workspaces.py --cov=app.services.analyzers --cov=app.services.scoring_engine --cov=app.api.v1.endpoints.analysis --cov-report=term-missing -v
+.venv\Scripts\pytest tests/test_phase7_postgres_integration.py -v
 ```
 Results:
-- **38 passed in 8.63s** (0 failed).
+- **4 passed in 4.45s** against live `postgres:15-alpine` (`codesense_db` at `127.0.0.1:5432`, Alembic revision `0001_initial`) using a disposable test workspace (verified zero leaked rows post-teardown).
+- Verified committed persistence of `analysis_runs`, `analyzer_findings` (`AST`, `PYLINT`, `BANDIT`), `quality_scores`, `DEGRADED_PARTIAL` JSONB fields, `UNAVAILABLE_SYNTAX_ERROR` deferral, `GET` retrieval endpoints, PostgreSQL `chk_qs_composite_range` constraint rejection, and atomic transaction rollback on mid-request failure.
+
+### 2. Full Non-Execution Backend Regression Suite
+Command:
+```powershell
+.venv\Scripts\pytest tests/test_phase7_postgres_integration.py tests/test_static_analysis.py tests/test_analysis_quality.py tests/test_chat_sse.py tests/test_health.py tests/test_migrations.py tests/test_security.py tests/test_submissions.py tests/test_workspaces.py -v
+```
+Results:
+- **42 passed in 12.93s** (0 failed).
 - **Coverage across Phase 7 modules: 92%** (Scoring Engine 99%, Orchestrator 93%, AST 90%, Pylint 89%, Bandit 89%, Radon 86%, Analysis API 89%).
 
-### 2. Frontend Build Verification
+### 3. Frontend Build Verification
 Command:
 ```cmd
 npm run build
@@ -109,7 +121,8 @@ Results:
 
 ## Known Issues & Environment Notes
 
-- Docker Desktop / PostgreSQL container on `127.0.0.1:5432` was stopped after host server restart; API database tests executed against `InMemoryAsyncSession`. All ORM models and Alembic constraints match the PostgreSQL schema verified in Phase 5/6.
+- Live PostgreSQL persistence verification also caught and resolved a workspace-scoping gap in `CodeSubmissionCreate` / `POST /api/v1/submissions` so explicit `workspace_id` values are honored instead of silently falling back to `Default Local Workspace`, and hardened `AnalysisRepository.get_with_findings` with `populate_existing=True`.
+- Phase 6 Docker execution engine tests (`test_execution_engine.py`) were not re-run in this PostgreSQL verification pass.
 
 ---
 

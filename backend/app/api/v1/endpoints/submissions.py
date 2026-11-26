@@ -21,11 +21,16 @@ async def create_submission(
     session: AsyncSession = Depends(get_db_session),
 ):
     workspace_repo = WorkspaceRepository(session)
-    default_workspace = await workspace_repo.get_or_create_default()
+    if payload.workspace_id is not None:
+        target_workspace = await workspace_repo.get_by_id(payload.workspace_id)
+        if not target_workspace:
+            raise EntityNotFoundException("Workspace", payload.workspace_id)
+    else:
+        target_workspace = await workspace_repo.get_or_create_default()
 
     metrics = payload.compute_metrics()
     submission = CodeSubmission(
-        workspace_id=default_workspace.id,
+        workspace_id=target_workspace.id,
         source_code=payload.source_code,
         code_hash=metrics["code_hash"],
         line_count=metrics["line_count"],

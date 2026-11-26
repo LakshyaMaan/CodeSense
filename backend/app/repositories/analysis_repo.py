@@ -15,6 +15,7 @@ class AnalysisRepository(BaseRepository[AnalysisRun]):
             select(AnalysisRun)
             .where(AnalysisRun.id == run_id)
             .options(selectinload(AnalysisRun.findings), selectinload(AnalysisRun.quality_score))
+            .execution_options(populate_existing=True)
         )
         result = await self.session.execute(stmt)
         return result.scalars().first()

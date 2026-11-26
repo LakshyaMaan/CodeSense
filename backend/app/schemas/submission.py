@@ -9,6 +9,7 @@ MAX_BYTES = 65536  # 64 KB
 MAX_LINES = 1000
 
 class CodeSubmissionCreate(BaseModel):
+    workspace_id: Optional[uuid.UUID] = Field(default=None, description="Optional target workspace UUID")
     source_code: str = Field(..., description="Python source code to review or execute")
     language_version: str = Field(default="Python 3.10+", max_length=32)
 
