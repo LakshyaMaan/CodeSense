@@ -7,7 +7,7 @@ import tempfile
 import time
 import uuid
 from decimal import Decimal
-from typing import Optional, Tuple
+from typing import Dict, Optional, Tuple
 from dataclasses import dataclass
 
 from app.core.config import settings
@@ -47,6 +47,72 @@ class DockerExecutionService:
         cpu_quota: Optional[float] = None,
         execution_id: Optional[uuid.UUID] = None,
     ) -> DockerExecutionResult:
+        entry_cmd = "os.execv('/usr/local/bin/python3', ['python3', '-u', '/tmp/submission.py'])"
+        return await self._execute_container_bundle(
+            files={"/tmp/submission.py": source_code},
+            entry_cmd=entry_cmd,
+            stdin_data=stdin_data,
+            timeout_seconds=timeout_seconds,
+            memory_limit=memory_limit,
+            cpu_quota=cpu_quota,
+            execution_id=execution_id,
+        )
+
+    async def execute_pytest_bundle(
+        self,
+        submission_code: str,
+        test_code: str,
+        timeout_seconds: Optional[float] = None,
+        memory_limit: Optional[str] = None,
+        cpu_quota: Optional[float] = None,
+        execution_id: Optional[uuid.UUID] = None,
+    ) -> DockerExecutionResult:
+        runner_script = (
+            "import base64, os, sys, pytest\n"
+            "sys.dont_write_bytecode = True\n"
+            "sys.path.insert(0, '/tmp')\n"
+            "rc = 1\n"
+            "try:\n"
+            "    rc = int(pytest.main([\n"
+            "        '/tmp/test_suite.py',\n"
+            "        '-p', 'no:cacheprovider',\n"
+            "        '--junitxml=/tmp/junit.xml',\n"
+            "        '-v',\n"
+            "        '--tb=short',\n"
+            "    ]))\n"
+            "finally:\n"
+            "    if os.path.exists('/tmp/junit.xml'):\n"
+            "        with open('/tmp/junit.xml', 'rb') as jf:\n"
+            "            xml_b64 = base64.b64encode(jf.read()).decode('ascii')\n"
+            "        sys.stdout.write('\\n__CODESENSE_JUNIT_B64_START__' + xml_b64 + '__CODESENSE_JUNIT_B64_END__\\n')\n"
+            "        sys.stdout.flush()\n"
+            "sys.exit(rc)\n"
+        )
+        entry_cmd = "os.execv('/usr/local/bin/python3', ['python3', '-u', '/tmp/_codesense_run_tests.py'])"
+        return await self._execute_container_bundle(
+            files={
+                "/tmp/submission.py": submission_code,
+                "/tmp/test_suite.py": test_code,
+                "/tmp/_codesense_run_tests.py": runner_script,
+            },
+            entry_cmd=entry_cmd,
+            stdin_data="",
+            timeout_seconds=timeout_seconds,
+            memory_limit=memory_limit,
+            cpu_quota=cpu_quota,
+            execution_id=execution_id,
+        )
+
+    async def _execute_container_bundle(
+        self,
+        files: Dict[str, str],
+        entry_cmd: str,
+        stdin_data: str = "",
+        timeout_seconds: Optional[float] = None,
+        memory_limit: Optional[str] = None,
+        cpu_quota: Optional[float] = None,
+        execution_id: Optional[uuid.UUID] = None,
+    ) -> DockerExecutionResult:
         if execution_id is None:
             execution_id = uuid.uuid4()
 
@@ -68,19 +134,23 @@ class DockerExecutionService:
             container_id: Optional[str] = None
 
             try:
-                # 1. Prepare isolated environment file with base64 encoded source
-                b64_code = base64.b64encode(source_code.encode("utf-8")).decode("ascii")
+                # 1. Prepare isolated environment file with base64 encoded file bundle
+                b64_map = {
+                    path: base64.b64encode(content.encode("utf-8")).decode("ascii")
+                    for path, content in files.items()
+                }
+                b64_bundle = base64.b64encode(json.dumps(b64_map).encode("utf-8")).decode("ascii")
                 with tempfile.NamedTemporaryFile(mode="w", delete=False, suffix=".env") as f:
-                    f.write(f"PYSRC={b64_code}\n")
+                    f.write(f"PYBUNDLE={b64_bundle}\n")
                     env_file_path = f.name
 
-                # Python bootstrap command inside container
-                # Extracts /tmp/submission.py, purges PYSRC from memory, execv into python3
+                # Extract bundle files into /tmp, purge PYBUNDLE from env, then invoke target command
                 bootstrap_cmd = (
-                    "import os, base64; "
-                    "open('/tmp/submission.py', 'wb').write(base64.b64decode(os.environ['PYSRC'])); "
-                    "del os.environ['PYSRC']; "
-                    "os.execv('/usr/local/bin/python3', ['python3', '-u', '/tmp/submission.py'])"
+                    "import os, json, base64; "
+                    "_b = json.loads(base64.b64decode(os.environ['PYBUNDLE']).decode('utf-8')); "
+                    "del os.environ['PYBUNDLE']; "
+                    "[open(p, 'wb').write(base64.b64decode(v)) for p, v in _b.items()]; "
+                    f"{entry_cmd}"
                 )
 
                 # 2. Construct fixed security configuration

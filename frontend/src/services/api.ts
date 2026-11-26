@@ -7,6 +7,8 @@ import {
   ExplanationData,
   QualityData,
   TestSuiteData,
+  TestCase,
+  PatchVerificationReport,
   ExecutionRunResult,
   ExplanationLevel,
   AIProvenance,
@@ -320,6 +322,7 @@ class CodeSenseApiClient {
           const data = await res.json();
           const stderrLines = executionResult?.stderr ? executionResult.stderr.split('\n') : [];
           return {
+            patchId: data.patch_id || undefined,
             hasError: Boolean(data.has_error_context),
             errorType: data.python_concept || 'Diagnosis',
             errorMessage: data.what_happened || data.root_cause,
@@ -615,23 +618,274 @@ class CodeSenseApiClient {
     return { ...MOCK_QUALITY_DATA, isDemo: true };
   }
 
-  // 6. Test Suite Generation
-  async getAutomatedTests(code: string): Promise<TestSuiteData> {
-    await new Promise((resolve) => setTimeout(resolve, 190));
-    if (code.includes('high = len(arr) - 1')) {
-      return {
-        ...MOCK_TEST_SUITE_DATA,
-        passedCount: 5,
-        failedCount: 0,
-        cases: MOCK_TEST_SUITE_DATA.cases.map((c) => ({
-          ...c,
-          status: 'PASSED',
-          actualOutput: c.expectedOutput,
-          assertionDiff: undefined,
-        })),
-      };
+  private mapSuiteResponse(data: any, existing?: TestSuiteData): TestSuiteData {
+    if (data.submission_id) {
+      this.currentSubmissionId = data.submission_id;
     }
-    return MOCK_TEST_SUITE_DATA;
+    const rawCases: any[] = data.cases || [];
+    const cases: TestCase[] = rawCases.map((c: any) => ({
+      id: c.id || c.name,
+      partition: c.partition || 'NORMAL',
+      name: c.name,
+      targetFunction: c.target_function,
+      inputDescription: c.input_description || c.name,
+      expectedOutput: c.expected_behavior || '',
+      status: existing?.cases.find((ec) => ec.name === c.name)?.status || 'PENDING',
+      isBehaviorInferred: Boolean(c.is_inferred),
+      isUserConfirmed: Boolean(c.is_user_confirmed),
+      provenance: c.provenance || (c.is_inferred ? 'INFERRED / UNVERIFIED' : 'DOCUMENTED'),
+      groundingBasis: c.grounding_basis,
+      groundingReference: c.grounding_reference,
+      sourceLine: c.line_number || undefined,
+    }));
+
+    return {
+      suiteId: data.suite_id,
+      submissionId: data.submission_id,
+      testCode: data.suite_code || '',
+      totalCount: Number(data.test_count ?? cases.length),
+      passedCount: existing?.passedCount ?? 0,
+      failedCount: existing?.failedCount ?? 0,
+      errorCount: existing?.errorCount ?? 0,
+      skippedCount: existing?.skippedCount ?? 0,
+      timeoutCount: existing?.timeoutCount ?? 0,
+      hasExecuted: existing?.hasExecuted ?? false,
+      groundingSource: data.grounding_source,
+      groundingSummary: data.grounding_summary,
+      userConstraints: data.user_constraints || undefined,
+      isUserConfirmed: Boolean(data.is_user_confirmed),
+      requiresUserReview: Boolean(data.requires_user_review),
+      partitionDistribution: data.partition_distribution || {},
+      validation: data.validation
+        ? {
+            status: data.validation.status,
+            isValid: Boolean(data.validation.is_valid),
+            astParsed: Boolean(data.validation.ast_parsed),
+            tautologiesDetected: Number(data.validation.tautologies_detected ?? 0),
+            securityViolations: Number(data.validation.security_violations ?? 0),
+            emptyTestsDetected: Number(data.validation.empty_tests_detected ?? 0),
+            validatedTestNames: data.validation.validated_test_names || [],
+            findings: (data.validation.findings || []).map((f: any) => ({
+              ruleId: f.rule_id,
+              line: f.line,
+              severity: f.severity,
+              message: f.message,
+              recommendedAction: f.recommended_action,
+            })),
+          }
+        : undefined,
+      inapplicablePartitions: data.inapplicable_partitions || [],
+      ambiguities: (data.ambiguities || []).map((a: any) => ({
+        id: a.id,
+        targetFunction: a.target_function,
+        ambiguityDescription: a.ambiguity_description,
+        clarificationQuestion: a.clarification_question,
+        inferredExpectation: a.inferred_expectation,
+        affectedTestNames: a.affected_test_names || [],
+        resolved: Boolean(a.resolved),
+        confirmedExpectation: a.confirmed_expectation || undefined,
+      })),
+      aiProvenance: this.mapProvenance(data.provenance),
+      aiAvailable: data.ai_available !== undefined ? Boolean(data.ai_available) : true,
+      errorDetail: data.error_detail || undefined,
+      isDemo: false,
+      cases,
+    };
+  }
+
+  // 6. Automated Test Suite Generation (Phase 9)
+  async generateAutomatedTests(code: string, userConstraints?: string): Promise<TestSuiteData> {
+    if (!this.isLiveBackendAvailable) {
+      await this.checkHealth();
+    }
+    if (this.isLiveBackendAvailable) {
+      try {
+        const res = await fetch(`${API_BASE}/tests/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_code: code,
+            user_constraints: userConstraints?.trim() ? userConstraints.trim() : undefined,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          return this.mapSuiteResponse(data);
+        }
+      } catch (err) {
+        console.warn('Backend test generation failed:', err);
+      }
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    return {
+      ...MOCK_TEST_SUITE_DATA,
+      isDemo: true,
+      aiAvailable: false,
+      errorDetail: 'Backend API offline. Showing static Phase 4 fixture.',
+    };
+  }
+
+  async clarifyTestAmbiguities(suiteId: string, sourceCode: string): Promise<TestSuiteData | null> {
+    const res = await fetch(`${API_BASE}/tests/${suiteId}/clarify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source_code: sourceCode }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return this.mapSuiteResponse(data);
+  }
+
+  async confirmTestExpectations(
+    suiteId: string,
+    params: {
+      confirmAllInferred?: boolean;
+      confirmedTestNames?: string[];
+      clarificationAnswers?: Record<string, string>;
+      updatedUserConstraints?: string;
+    },
+    existing?: TestSuiteData
+  ): Promise<TestSuiteData | null> {
+    const res = await fetch(`${API_BASE}/tests/${suiteId}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        confirm_all_inferred: Boolean(params.confirmAllInferred),
+        confirmed_test_names: params.confirmedTestNames || [],
+        clarification_answers: params.clarificationAnswers || {},
+        updated_user_constraints: params.updatedUserConstraints,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return this.mapSuiteResponse(data, existing);
+  }
+
+  async executeTestSuite(suiteId: string, code: string, existing?: TestSuiteData): Promise<TestSuiteData> {
+    const res = await fetch(`${API_BASE}/tests/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        suite_id: suiteId,
+        source_code: code,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Test execution failed with HTTP ${res.status}`);
+    }
+    const exec = await res.json();
+    const specMap = new Map((existing?.cases || []).map((c) => [c.name, c]));
+
+    const executedCases: TestCase[] = (exec.results || []).map((r: any) => {
+      const spec = specMap.get(r.test_name);
+      return {
+        id: r.id,
+        partition: r.partition || spec?.partition || 'NORMAL',
+        name: r.test_name,
+        targetFunction: spec?.targetFunction,
+        inputDescription: spec?.inputDescription || r.test_name,
+        expectedOutput: r.expected_value || spec?.expectedOutput || '',
+        actualOutput: r.actual_value || undefined,
+        status: r.status,
+        isBehaviorInferred: Boolean(r.is_inferred),
+        isUserConfirmed: Boolean(r.is_user_confirmed),
+        provenance: r.assertion_provenance || spec?.provenance,
+        groundingBasis: spec?.groundingBasis,
+        groundingReference: spec?.groundingReference,
+        durationMs: Number(r.duration_ms ?? 0),
+        sourceLine: r.source_line || spec?.sourceLine,
+        traceback: r.traceback || undefined,
+        assertionDiff:
+          r.status === 'FAILED' && (r.expected_value || r.actual_value || r.failure_reason)
+            ? {
+                expected: r.expected_value || 'See assertion',
+                received: r.actual_value || r.failure_reason || 'Assertion failed',
+              }
+            : undefined,
+      };
+    });
+
+    return {
+      ...(existing || { testCode: '' }),
+      suiteId,
+      submissionId: exec.submission_id,
+      totalCount: Number(exec.total_tests ?? executedCases.length),
+      passedCount: Number(exec.passed_tests ?? 0),
+      failedCount: Number(exec.failed_tests ?? 0),
+      errorCount: Number(exec.error_tests ?? 0),
+      skippedCount: Number(exec.skipped_tests ?? 0),
+      timeoutCount: Number(exec.timeout_tests ?? 0),
+      durationMs: Number(exec.duration_ms ?? 0),
+      hasExecuted: true,
+      executionId: exec.execution_id,
+      executionStatus: exec.status,
+      stdout: exec.stdout || '',
+      stderr: exec.stderr || '',
+      isTruncated: Boolean(exec.is_truncated),
+      infrastructureOrCollectionError: exec.infrastructure_or_collection_error || undefined,
+      isDemo: false,
+      cases: executedCases.length > 0 ? executedCases : existing?.cases || [],
+    };
+  }
+
+  async verifyCodePatch(params: {
+    patchId?: string;
+    patchedCode?: string;
+    testSuiteId: string;
+  }): Promise<PatchVerificationReport> {
+    const res = await fetch(`${API_BASE}/patches/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patch_id: params.patchId || undefined,
+        submission_id: this.currentSubmissionId || undefined,
+        patched_code: params.patchedCode || undefined,
+        test_suite_id: params.testSuiteId,
+      }),
+    });
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => ({}));
+      throw new Error(errBody.detail || `Patch verification failed with HTTP ${res.status}`);
+    }
+    const d = await res.json();
+    return {
+      verificationId: d.verification_id,
+      patchId: d.patch_id,
+      testSuiteId: d.test_suite_id,
+      verified: Boolean(d.verified),
+      prePatchResults: d.pre_patch_results,
+      postPatchResults: d.post_patch_results,
+      preExecutedAt: d.pre_executed_at,
+      postExecutedAt: d.post_executed_at,
+      newlyPassingTests: d.newly_passing_tests || [],
+      newlyFailingTests: d.newly_failing_tests || [],
+      persistentFailures: d.persistent_failures || [],
+      regressionsObserved: (d.regressions_observed || []).map((r: any) => ({
+        testName: r.test_name,
+        partition: r.partition,
+        preStatus: r.pre_status,
+        postStatus: r.post_status,
+        failureReason: r.failure_reason || undefined,
+      })),
+      transitions: (d.transitions || []).map((t: any) => ({
+        testName: t.test_name,
+        partition: t.partition,
+        preStatus: t.pre_status,
+        postStatus: t.post_status,
+        transitionType: t.transition_type,
+        provenance: t.provenance,
+        isInferred: Boolean(t.is_inferred),
+      })),
+      hasUnconfirmedInferredExpectations: Boolean(d.has_unconfirmed_inferred_expectations),
+      disclaimer: d.disclaimer,
+      limitations: d.limitations || [],
+    };
+  }
+
+  async getAutomatedTests(code: string): Promise<TestSuiteData> {
+    return this.generateAutomatedTests(code);
   }
 }
 

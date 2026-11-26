@@ -11,7 +11,8 @@ from app.models.analysis import AnalysisRun, AnalyzerFinding
 from app.models.quality import QualityScore
 from app.models.chat import AIConversation, ChatMessage
 from app.models.execution import ExecutionRun
-from app.models.patch import CodePatch
+from app.models.patch import CodePatch, PatchVerificationRun
+from app.models.test_suite import GeneratedTestSuite, TestResult
 
 
 class InMemoryDataStore:
@@ -28,6 +29,9 @@ class InMemoryDataStore:
         self.chat_messages: Dict[uuid.UUID, ChatMessage] = {}
         self.execution_runs: Dict[uuid.UUID, ExecutionRun] = {}
         self.patches: Dict[uuid.UUID, CodePatch] = {}
+        self.test_suites: Dict[uuid.UUID, GeneratedTestSuite] = {}
+        self.test_results: Dict[uuid.UUID, TestResult] = {}
+        self.patch_verifications: Dict[uuid.UUID, PatchVerificationRun] = {}
 
         # Default local workspace
         def_id = uuid.uuid4()
@@ -186,6 +190,52 @@ class InMemoryAsyncSession:
                 return MockResult(matched)
             return MockResult(results)
 
+        # Generated Test Suites queries
+        if "from generated_test_suites" in stmt_str:
+            results = list(self.store.test_suites.values())
+            matched = [
+                s for s in results
+                if str(s.id) in param_vals or str(s.submission_id) in param_vals
+            ]
+            if "where generated_test_suites." in stmt_str:
+                return MockResult(matched)
+            return MockResult(results)
+
+        # Test Results queries & deletes
+        if stmt_str.startswith("delete from test_results"):
+            to_del = [
+                rid for rid, r in self.store.test_results.items()
+                if str(r.test_suite_id) in param_vals
+            ]
+            for rid in to_del:
+                self.store.test_results.pop(rid, None)
+            return MockResult([])
+
+        if "from test_results" in stmt_str:
+            results = list(self.store.test_results.values())
+            matched = [
+                r for r in results
+                if str(r.id) in param_vals
+                or str(r.test_suite_id) in param_vals
+                or (r.execution_run_id is not None and str(r.execution_run_id) in param_vals)
+            ]
+            if "where test_results." in stmt_str:
+                return MockResult(matched)
+            return MockResult(results)
+
+        # Patch Verification Runs queries
+        if "from patch_verification_runs" in stmt_str:
+            results = list(self.store.patch_verifications.values())
+            matched = [
+                v for v in results
+                if str(v.id) in param_vals
+                or str(v.patch_id) in param_vals
+                or str(v.test_suite_id) in param_vals
+            ]
+            if "where patch_verification_runs." in stmt_str:
+                return MockResult(matched)
+            return MockResult(results)
+
         # Fallback empty result
         return MockResult([])
 
@@ -231,6 +281,16 @@ class InMemoryAsyncSession:
             self.store.execution_runs[instance.id] = instance
         elif isinstance(instance, CodePatch):
             self.store.patches[instance.id] = instance
+        elif isinstance(instance, GeneratedTestSuite):
+            instance.results = []
+            instance.verification_runs = []
+            self.store.test_suites[instance.id] = instance
+        elif isinstance(instance, TestResult):
+            self.store.test_results[instance.id] = instance
+            if instance.test_suite_id in self.store.test_suites:
+                self.store.test_suites[instance.test_suite_id].results.append(instance)
+        elif isinstance(instance, PatchVerificationRun):
+            self.store.patch_verifications[instance.id] = instance
 
     async def flush(self):
         pass

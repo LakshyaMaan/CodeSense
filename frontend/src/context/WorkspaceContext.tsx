@@ -9,6 +9,7 @@ import {
   ExplanationData,
   QualityData,
   TestSuiteData,
+  PatchVerificationReport,
   ExecutionRunResult,
 } from '../types/analysis';
 import { CodeSession, SubmissionHistoryItem } from '../types/session';
@@ -53,6 +54,11 @@ interface WorkspaceContextType {
   isAnalyzing: boolean;
   analysisMessage: string;
   isRunning: boolean;
+  isRunningTests: boolean;
+  isVerifyingPatch: boolean;
+  testingError: string | null;
+  testConstraints: string;
+  setTestConstraints: (val: string) => void;
   isAssistantStreaming: boolean;
   ollamaStatus: OllamaStatus;
   refreshOllamaStatus: () => Promise<void>;
@@ -63,6 +69,7 @@ interface WorkspaceContextType {
   explanationData: ExplanationData;
   qualityData: QualityData;
   testSuiteData: TestSuiteData;
+  patchVerification: PatchVerificationReport | null;
   executionResult: ExecutionRunResult;
   history: SubmissionHistoryItem[];
   sessions: CodeSession[];
@@ -71,6 +78,15 @@ interface WorkspaceContextType {
   // Actions
   runExecution: () => Promise<void>;
   runAnalysis: (tab?: AnalysisTab) => Promise<void>;
+  generateTests: (constraints?: string) => Promise<void>;
+  runGeneratedTests: () => Promise<void>;
+  requestAmbiguityClarification: () => Promise<void>;
+  confirmInferredExpectations: (params: {
+    confirmAllInferred?: boolean;
+    confirmedTestNames?: string[];
+    clarificationAnswers?: Record<string, string>;
+  }) => Promise<void>;
+  runPatchVerification: () => Promise<void>;
   applyCorrectionPatch: () => void;
   rejectCorrectionPatch: () => void;
   sendAssistantMessage: (text: string) => Promise<void>;
@@ -100,6 +116,10 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisMessage, setAnalysisMessage] = useState<string>('');
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [isRunningTests, setIsRunningTests] = useState<boolean>(false);
+  const [isVerifyingPatch, setIsVerifyingPatch] = useState<boolean>(false);
+  const [testingError, setTestingError] = useState<string | null>(null);
+  const [testConstraints, setTestConstraints] = useState<string>('');
   const [isAssistantStreaming, setIsAssistantStreaming] = useState<boolean>(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus>({
@@ -114,7 +134,8 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [debugData, setDebugData] = useState<DebugData>(MOCK_DEBUG_DATA);
   const [explanationData, setExplanationData] = useState<ExplanationData>(MOCK_EXPLANATION_DATA);
   const [qualityData, setQualityData] = useState<QualityData>(MOCK_QUALITY_DATA);
-  const [testSuiteData, setTestSuiteData] = useState<TestSuiteData>(MOCK_TEST_SUITE_DATA);
+  const [testSuiteData, setTestSuiteData] = useState<TestSuiteData>({ ...MOCK_TEST_SUITE_DATA, isDemo: true });
+  const [patchVerification, setPatchVerification] = useState<PatchVerificationReport | null>(null);
   const [executionResult, setExecutionResult] = useState<ExecutionRunResult>(MOCK_EXECUTION_RESULT);
   const [history, setHistory] = useState<SubmissionHistoryItem[]>(MOCK_HISTORY);
   const [sessions] = useState<CodeSession[]>(MOCK_SESSIONS);
@@ -160,9 +181,10 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       setActiveCode(CODE_EXAMPLES[key].code);
       setIsDirty(false);
       setShowDiff(false);
+      setPatchVerification(null);
+      setTestingError(null);
       apiService.getCodeReview(CODE_EXAMPLES[key].code).then(setReviewData);
       apiService.getQualityMetrics(CODE_EXAMPLES[key].code).then(setQualityData);
-      apiService.getAutomatedTests(CODE_EXAMPLES[key].code).then(setTestSuiteData);
     }
   };
 
@@ -211,12 +233,111 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         const res = await apiService.getQualityMetrics(activeCode);
         setQualityData(res);
       } else if (tab === 'tests') {
-        const res = await apiService.getAutomatedTests(activeCode);
+        setTestingError(null);
+        setPatchVerification(null);
+        const res = await apiService.generateAutomatedTests(activeCode, testConstraints);
         setTestSuiteData(res);
       }
     } finally {
       setIsAnalyzing(false);
       setAnalysisMessage('');
+    }
+  };
+
+  const generateTests = async (constraints?: string) => {
+    setActiveAnalysisTab('tests');
+    setIsAnalyzing(true);
+    setTestingError(null);
+    setPatchVerification(null);
+    setAnalysisMessage('Generating grounded 5-partition Pytest suite...');
+    try {
+      const usedConstraints = constraints !== undefined ? constraints : testConstraints;
+      const res = await apiService.generateAutomatedTests(activeCode, usedConstraints);
+      setTestSuiteData(res);
+    } catch (err: any) {
+      setTestingError(err?.message || 'Test generation failed.');
+    } finally {
+      setIsAnalyzing(false);
+      setAnalysisMessage('');
+    }
+  };
+
+  const runGeneratedTests = async () => {
+    if (!testSuiteData.suiteId) {
+      setTestingError('Generate a test suite with the live backend before executing in Docker sandbox.');
+      return;
+    }
+    setIsRunningTests(true);
+    setTestingError(null);
+    try {
+      const res = await apiService.executeTestSuite(testSuiteData.suiteId, activeCode, testSuiteData);
+      setTestSuiteData(res);
+      setActiveTerminalTab('tests');
+    } catch (err: any) {
+      setTestingError(err?.message || 'Sandboxed Pytest execution failed.');
+    } finally {
+      setIsRunningTests(false);
+    }
+  };
+
+  const requestAmbiguityClarification = async () => {
+    if (!testSuiteData.suiteId) return;
+    setIsAnalyzing(true);
+    setTestingError(null);
+    try {
+      const updated = await apiService.clarifyTestAmbiguities(testSuiteData.suiteId, activeCode);
+      if (updated) setTestSuiteData(updated);
+    } catch (err: any) {
+      setTestingError(err?.message || 'Clarification check failed.');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const confirmInferredExpectations = async (params: {
+    confirmAllInferred?: boolean;
+    confirmedTestNames?: string[];
+    clarificationAnswers?: Record<string, string>;
+  }) => {
+    if (!testSuiteData.suiteId) return;
+    setTestingError(null);
+    try {
+      const updated = await apiService.confirmTestExpectations(
+        testSuiteData.suiteId,
+        {
+          ...params,
+          updatedUserConstraints: testConstraints || undefined,
+        },
+        testSuiteData
+      );
+      if (updated) setTestSuiteData(updated);
+    } catch (err: any) {
+      setTestingError(err?.message || 'Failed to confirm inferred expectations.');
+    }
+  };
+
+  const runPatchVerification = async () => {
+    if (!testSuiteData.suiteId) {
+      setTestingError('Generate a validated test suite first before verifying a patch.');
+      return;
+    }
+    if (!debugData.suggestedPatch && !debugData.patchId) {
+      setTestingError('Generate a syntax-validated patch in the Debug tab first.');
+      return;
+    }
+    setIsVerifyingPatch(true);
+    setTestingError(null);
+    try {
+      const report = await apiService.verifyCodePatch({
+        patchId: debugData.patchId,
+        patchedCode: debugData.suggestedPatch || undefined,
+        testSuiteId: testSuiteData.suiteId,
+      });
+      setPatchVerification(report);
+    } catch (err: any) {
+      setTestingError(err?.message || 'Patch verification failed.');
+    } finally {
+      setIsVerifyingPatch(false);
     }
   };
 
@@ -426,6 +547,11 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         isAnalyzing,
         analysisMessage,
         isRunning,
+        isRunningTests,
+        isVerifyingPatch,
+        testingError,
+        testConstraints,
+        setTestConstraints,
         isAssistantStreaming,
         ollamaStatus,
         refreshOllamaStatus,
@@ -434,12 +560,18 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         explanationData,
         qualityData,
         testSuiteData,
+        patchVerification,
         executionResult,
         history,
         sessions,
         chatMessages,
         runExecution,
         runAnalysis,
+        generateTests,
+        runGeneratedTests,
+        requestAmbiguityClarification,
+        confirmInferredExpectations,
+        runPatchVerification,
         applyCorrectionPatch,
         rejectCorrectionPatch,
         sendAssistantMessage,

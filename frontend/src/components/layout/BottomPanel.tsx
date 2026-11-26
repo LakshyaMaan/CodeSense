@@ -161,7 +161,9 @@ export const BottomPanel: React.FC = () => {
               <div className="space-y-2">
                 <div className="flex items-center justify-between border-b border-border-subtle pb-1.5 text-text-muted">
                   <span>Partitions: 5 Partitions Evaluated</span>
-                  <span>Results: {testSuiteData.passedCount} Passed • {testSuiteData.failedCount} Failed</span>
+                  <span>
+                    Results: {testSuiteData.passedCount} Passed • {testSuiteData.failedCount} Failed • {testSuiteData.errorCount} Errors
+                  </span>
                 </div>
                 <div className="space-y-1">
                   {testSuiteData.cases.map((tc) => (
@@ -172,7 +174,11 @@ export const BottomPanel: React.FC = () => {
                       <div className="flex items-center space-x-2">
                         <span
                           className={`w-2 h-2 rounded-full ${
-                            tc.status === 'PASSED' ? 'bg-status-success' : 'bg-status-error'
+                            tc.status === 'PASSED'
+                              ? 'bg-status-success'
+                              : tc.status === 'PENDING' || tc.status === 'SKIPPED'
+                              ? 'bg-text-muted'
+                              : 'bg-status-error'
                           }`}
                         />
                         <span className="text-text-primary">{tc.name}</span>
@@ -180,10 +186,14 @@ export const BottomPanel: React.FC = () => {
                       </div>
                       <span
                         className={
-                          tc.status === 'PASSED' ? 'text-status-success' : 'text-status-error'
+                          tc.status === 'PASSED'
+                            ? 'text-status-success'
+                            : tc.status === 'PENDING' || tc.status === 'SKIPPED'
+                            ? 'text-text-muted'
+                            : 'text-status-error'
                         }
                       >
-                        {tc.status}
+                        {tc.status}{tc.durationMs !== undefined && tc.status !== 'PENDING' ? ` (${tc.durationMs.toFixed(1)}ms)` : ''}
                       </span>
                     </div>
                   ))}

@@ -9,6 +9,7 @@ export const DebugPanel: React.FC = () => {
     showDiff,
     setShowDiff,
     applyCorrectionPatch,
+    setActiveAnalysisTab,
     isAnalyzing,
   } = useWorkspace();
 
@@ -168,6 +169,13 @@ export const DebugPanel: React.FC = () => {
               <span>Apply Patch</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setActiveAnalysisTab('tests')}
+            className="w-full py-1.5 text-[11px] bg-bg-panel hover:bg-bg-hover text-accent-primary rounded border border-border-subtle transition-colors"
+          >
+            Open Automated Testing to Verify Patch Against Suite
+          </button>
         </div>
       )}
     </div>

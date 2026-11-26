@@ -66,6 +66,7 @@ class PatchVerificationRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     regressions_observed: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     disclaimer_acknowledged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    verification_details: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     # Relationships
     patch: Mapped["CodePatch"] = relationship("CodePatch", back_populates="verification_runs")

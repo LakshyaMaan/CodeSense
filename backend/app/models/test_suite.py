@@ -34,6 +34,8 @@ class GeneratedTestSuite(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     partition_distribution: Mapped[dict] = mapped_column(JSONB, nullable=False)
     grounding_source: Mapped[str] = mapped_column(String(64), nullable=False)
     is_user_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    validation_status: Mapped[str] = mapped_column(String(32), nullable=False, default="VALID")
+    suite_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     # Relationships
     submission: Mapped["CodeSubmission"] = relationship("CodeSubmission", back_populates="test_suites")
@@ -50,13 +52,17 @@ class GeneratedTestSuite(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class TestResult(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    __test__ = False
     __tablename__ = "test_results"
     __table_args__ = (
         CheckConstraint(
             "partition_name IN ('NORMAL', 'BOUNDARY', 'INVALID', 'EMPTY', 'SCALE')",
             name="chk_test_results_partition",
         ),
-        CheckConstraint("status IN ('PASSED', 'FAILED', 'ERROR', 'SKIPPED')", name="chk_test_results_status"),
+        CheckConstraint(
+            "status IN ('PASSED', 'FAILED', 'ERROR', 'SKIPPED', 'TIMEOUT')",
+            name="chk_test_results_status",
+        ),
         Index("idx_test_results_suite", "test_suite_id"),
         Index("idx_test_results_status", "status"),
     )
@@ -76,6 +82,13 @@ class TestResult(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     assertion_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     duration_ms: Mapped[Decimal] = mapped_column(Numeric(8, 2), nullable=False, default=Decimal("0.00"))
+    assertion_provenance: Mapped[str] = mapped_column(String(32), nullable=False, default="DOCUMENTED")
+    is_inferred: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_user_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    expected_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    actual_value: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    source_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    traceback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
     test_suite: Mapped["GeneratedTestSuite"] = relationship("GeneratedTestSuite", back_populates="results")

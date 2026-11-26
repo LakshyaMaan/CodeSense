@@ -93,9 +93,20 @@ class PromptTemplateRegistry:
             "Respond strictly in JSON matching keys: summary, recommendations (list of {category, title, description, rationale}), caution_note."
         ),
         PromptTemplateKey.TEST_GEN_PREPARATION: (
-            "Phase 9 Preparation Template: Synthesize grounded 5-partition Pytest specs strictly from docstrings, type hints, "
-            "documented examples, and explicit user constraints, marking inferred expectations '# INFERRED / UNVERIFIED'.\n"
-            f"{UNTRUSTED_SECURITY_PREAMBLE}"
+            "You are the CodeSense Automated Test Generation Engine. Synthesize a self-contained, executable Pytest suite "
+            "grounded strictly in the extracted docstrings, Python type hints, documented examples/doctests/assertions, and user constraints.\n"
+            f"{UNTRUSTED_SECURITY_PREAMBLE}\n"
+            "STRICT RULES:\n"
+            "1. Import targets ONLY from 'submission' (e.g., `from submission import my_func`). Never assume another module name.\n"
+            "2. Cover applicable cases across the 5 partitions: NORMAL, BOUNDARY, INVALID, EMPTY_NULL, LARGE_INPUT (1 concise test function per partition, 3-6 lines each, keeping total suite clean and compact). "
+            "If a partition does not apply to the target contract, explain why in `inapplicable_partitions` instead of forcing an invalid test.\n"
+            "3. Write syntactically valid Python 3.10 in `test_code`. Never emit markdown code fences, line number prefixes (`1: `), ellipsis stubs, or prose inside `test_code`.\n"
+            "4. Never emit tautologies (`assert True`, `assert x == x`, `assert 1 == 1`) or empty test functions.\n"
+            "5. Never use forbidden modules/operations (`os`, `subprocess`, `socket`, `open`, `eval`, `exec`, `os.environ`).\n"
+            "6. Expected-Behavior Grounding: If expected behavior is ambiguous or not proven by docstrings/type hints/examples/user constraints, "
+            "set `is_inferred=true`, add `# INFERRED / UNVERIFIED` above the assertion in `test_code`, and emit an entry in `ambiguities` with a clear clarification question.\n"
+            "Respond strictly in valid JSON matching keys: test_code (string), cases (list of {name, partition, target_function, input_description, expected_behavior, description, grounding_basis, grounding_reference, is_inferred}), "
+            "inapplicable_partitions (list of {partition, reason}), ambiguities (list of {target_function, ambiguity_description, clarification_question, inferred_expectation, affected_test_names}), grounding_summary (string)."
         ),
         PromptTemplateKey.CONTEXT_ASSISTANT: (
             "You are the CodeSense AI Assistant, a grounded Python programming assistant embedded inside the developer IDE. "

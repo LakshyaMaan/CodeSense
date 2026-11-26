@@ -58,6 +58,7 @@ export interface ReviewData {
 }
 
 export interface DebugData {
+  patchId?: string;
   hasError: boolean;
   errorType: string;
   errorMessage: string;
@@ -167,15 +168,60 @@ export interface QualityData {
   }[];
 }
 
+export type AssertionProvenance = 'DOCUMENTED' | 'INFERRED / UNVERIFIED' | 'USER_CONFIRMED';
+
+export interface TestValidationFinding {
+  ruleId: string;
+  line: number;
+  severity: string;
+  message: string;
+  recommendedAction: string;
+}
+
+export interface TestValidationReport {
+  status: 'VALID' | 'REJECTED' | 'WARNING';
+  isValid: boolean;
+  astParsed: boolean;
+  tautologiesDetected: number;
+  securityViolations: number;
+  emptyTestsDetected: number;
+  validatedTestNames: string[];
+  findings: TestValidationFinding[];
+}
+
+export interface InapplicablePartitionNotice {
+  partition: string;
+  reason: string;
+}
+
+export interface AmbiguousBehaviorItem {
+  id: string;
+  targetFunction: string;
+  ambiguityDescription: string;
+  clarificationQuestion: string;
+  inferredExpectation: string;
+  affectedTestNames: string[];
+  resolved: boolean;
+  confirmedExpectation?: string;
+}
+
 export interface TestCase {
   id: string;
   partition: 'NORMAL' | 'BOUNDARY' | 'INVALID' | 'EMPTY_NULL' | 'LARGE_INPUT';
   name: string;
+  targetFunction?: string;
   inputDescription: string;
   expectedOutput: string;
   actualOutput?: string;
-  status: 'PASSED' | 'FAILED' | 'ERROR';
+  status: 'PASSED' | 'FAILED' | 'ERROR' | 'SKIPPED' | 'TIMEOUT' | 'PENDING';
   isBehaviorInferred: boolean; // Grounded or INFERRED / UNVERIFIED
+  isUserConfirmed?: boolean;
+  provenance?: AssertionProvenance;
+  groundingBasis?: string;
+  groundingReference?: string;
+  durationMs?: number;
+  sourceLine?: number;
+  traceback?: string;
   assertionDiff?: {
     expected: string;
     received: string;
@@ -183,12 +229,83 @@ export interface TestCase {
 }
 
 export interface TestSuiteData {
+  suiteId?: string;
+  submissionId?: string;
   testCode: string;
   totalCount: number;
   passedCount: number;
   failedCount: number;
   errorCount: number;
+  skippedCount?: number;
+  timeoutCount?: number;
+  durationMs?: number;
+  hasExecuted?: boolean;
+  executionId?: string;
+  executionStatus?: string;
+  stdout?: string;
+  stderr?: string;
+  isTruncated?: boolean;
+  infrastructureOrCollectionError?: string;
+  groundingSource?: string;
+  groundingSummary?: string;
+  userConstraints?: string;
+  isUserConfirmed?: boolean;
+  requiresUserReview?: boolean;
+  partitionDistribution?: Record<string, number>;
+  validation?: TestValidationReport;
+  inapplicablePartitions?: InapplicablePartitionNotice[];
+  ambiguities?: AmbiguousBehaviorItem[];
+  aiProvenance?: AIProvenance;
+  aiAvailable?: boolean;
+  errorDetail?: string;
+  isDemo?: boolean;
   cases: TestCase[];
+}
+
+export interface PatchVerificationSummaryCounts {
+  passed: number;
+  failed: number;
+  errors: number;
+  skipped: number;
+  timeouts: number;
+  total: number;
+}
+
+export interface TestTransitionRecord {
+  testName: string;
+  partition: string;
+  preStatus: string;
+  postStatus: string;
+  transitionType: 'FIXED' | 'REGRESSION' | 'STILL_FAILING' | 'STILL_PASSING' | 'ERROR_CHANGED';
+  provenance: AssertionProvenance;
+  isInferred: boolean;
+}
+
+export interface RegressionObservation {
+  testName: string;
+  partition: string;
+  preStatus: string;
+  postStatus: string;
+  failureReason?: string;
+}
+
+export interface PatchVerificationReport {
+  verificationId: string;
+  patchId: string;
+  testSuiteId: string;
+  verified: boolean;
+  prePatchResults: PatchVerificationSummaryCounts;
+  postPatchResults: PatchVerificationSummaryCounts;
+  preExecutedAt: string;
+  postExecutedAt: string;
+  newlyPassingTests: string[];
+  newlyFailingTests: string[];
+  persistentFailures: string[];
+  regressionsObserved: RegressionObservation[];
+  transitions: TestTransitionRecord[];
+  hasUnconfirmedInferredExpectations: boolean;
+  disclaimer: string;
+  limitations: string[];
 }
 
 export interface ExecutionRunResult {
