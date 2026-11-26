@@ -1,0 +1,39 @@
+# CodeSense Beginner-Friendly Reproducible Pylint Configuration
+# Used programmatically by PylintAnalyzer for deterministic Global Evaluation Rating (/10).
+
+[MAIN]
+persistent=no
+jobs=1
+fail-under=0.0
+py-version=3.10
+
+[MESSAGES CONTROL]
+# Keep standard convention, refactoring, warning, error, and fatal checks enabled
+# so beginners receive actionable feedback on docstrings, naming, unused code, and bugs.
+disable=
+    raw-checker-failed,
+    bad-inline-option,
+    locally-disabled,
+    file-ignored,
+    suppressed-message,
+    useless-suppression,
+    deprecated-pragma,
+    use-symbolic-message-instead
+
+[FORMAT]
+max-line-length=100
+indent-string='    '
+
+[BASIC]
+# Allow common algorithmic and mathematical single/short variable names
+good-names=i,j,k,m,n,x,y,z,f,e,ex,_,id,db,ws,arr,mid,low,high,fn
+
+[DESIGN]
+max-args=7
+max-locals=20
+max-branches=15
+max-statements=60
+
+[REPORTS]
+evaluation=max(0, 0 if fatal else 10.0 - ((float(5 * error + warning + refactor + convention) / statement) * 10))
+score=yes

@@ -161,19 +161,66 @@ class CodeSenseApiClient {
     return MOCK_EXECUTION_RESULT;
   }
 
-  // 2. Intelligent Code Review
+  // 2. Intelligent Code Review (Deterministic AST, Pylint, Radon, Bandit)
   async getCodeReview(code: string): Promise<ReviewData> {
+    if (!this.isLiveBackendAvailable) {
+      await this.checkHealth();
+    }
+    if (this.isLiveBackendAvailable) {
+      try {
+        const res = await fetch(`${API_BASE}/review`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_code: code,
+            language_version: 'Python 3.10',
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          this.currentSubmissionId = data.submission_id;
+          return {
+            executiveSummary: data.executive_summary || 'Deterministic static analysis completed.',
+            overallHealth: data.overallHealth || 'HEALTHY',
+            deterministicScore: Number(data.deterministicScore ?? 0),
+            scoreAvailable: data.score_available ?? true,
+            isDemo: false,
+            missingAnalyzers: data.missing_analyzers || [],
+            warningBanner: data.warning_banner || null,
+            issues: (data.issues || []).map((iss: any) => ({
+              id: iss.id,
+              source: iss.source,
+              severity: iss.severity,
+              category: iss.category,
+              ruleId: iss.ruleId,
+              line: iss.line || 1,
+              endLine: iss.endLine || iss.line || 1,
+              column: iss.column || 0,
+              message: iss.message,
+              snippet: iss.snippet,
+              suggestion: iss.suggestion,
+              isDeterministic: true,
+            })),
+            aiRecommendations: data.aiRecommendations || [],
+          };
+        }
+      } catch (err) {
+        console.warn('Backend review failed, falling back to demo fixture:', err);
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 200));
     if (code.includes('high = len(arr) - 1')) {
       return {
         ...MOCK_REVIEW_DATA,
-        executiveSummary: "Deterministic AST and Pylint analysis verified that boundary conditions are compliant with zero out-of-bounds indexing risks. All assertions pass.",
+        isDemo: true,
+        executiveSummary: "Demo Fallback: Deterministic AST and Pylint analysis verified boundary compliance.",
         overallHealth: 'HEALTHY',
         deterministicScore: 92.5,
         issues: MOCK_REVIEW_DATA.issues.filter((i) => i.ruleId !== 'AST-BND-001'),
       };
     }
-    return MOCK_REVIEW_DATA;
+    return { ...MOCK_REVIEW_DATA, isDemo: true };
   }
 
   // 3. Automated Debugging & Patch Generation
@@ -196,18 +243,109 @@ class CodeSenseApiClient {
     return MOCK_EXPLANATION_DATA;
   }
 
-  // 5. Code Quality Breakdown
+  // 5. Code Quality Breakdown (Deterministic Quality Scoring Engine)
   async getQualityMetrics(code: string): Promise<QualityData> {
+    if (!this.isLiveBackendAvailable) {
+      await this.checkHealth();
+    }
+    if (this.isLiveBackendAvailable) {
+      try {
+        const res = await fetch(`${API_BASE}/quality`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            source_code: code,
+            language_version: 'Python 3.10',
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          this.currentSubmissionId = data.submission_id;
+          const comps = data.components || {};
+          const pylint = comps.pylint || {};
+          const mi = comps.maintainability_index || {};
+          const cc = comps.complexity || {};
+          const sec = comps.security || {};
+
+          const deductions: { category: string; amount: number; reason: string }[] = [];
+          if (Array.isArray(cc.function_breakdown)) {
+            for (const fn of cc.function_breakdown) {
+              if (fn.penalty > 0) {
+                deductions.push({
+                  category: 'Cyclomatic Complexity',
+                  amount: -fn.penalty,
+                  reason: `Function '${fn.name}' CC=${fn.complexity} (Rank ${fn.rank})`,
+                });
+              }
+            }
+          }
+          if (Array.isArray(sec.issues)) {
+            for (const iss of sec.issues) {
+              deductions.push({
+                category: `Security (${iss.test_id})`,
+                amount: -(iss.deduction || 0),
+                reason: `${iss.severity} / ${iss.confidence} confidence at line ${iss.line_number}: ${iss.issue_text}`,
+              });
+            }
+          }
+
+          const isDegraded = data.status === 'DEGRADED_PARTIAL' || (data.missing_analyzers && data.missing_analyzers.length > 0);
+          return {
+            compositeScore: data.composite_score !== null && data.composite_score !== undefined ? Number(data.composite_score) : 0,
+            scoreAvailable: data.score_available ?? (data.status !== 'UNAVAILABLE_SYNTAX_ERROR'),
+            status: data.status,
+            isDegraded,
+            isDemo: false,
+            degradedReason: data.warning_banner || undefined,
+            missingAnalyzers: data.missing_analyzers || [],
+            formulaVersion: data.formula_version || '1.0.0',
+            formulaDescription: 'Q = 0.40×S_pylint + 0.30×S_mi + 0.15×S_cc + 0.15×S_sec (bounded [0, 100])',
+            metrics: {
+              pylintScore: pylint.raw_rating !== null && pylint.raw_rating !== undefined ? Number(pylint.raw_rating) : null,
+              maintainabilityIndex: mi.raw_score !== null && mi.raw_score !== undefined ? Number(mi.raw_score) : null,
+              cyclomaticComplexity: Number(cc.average_cc ?? 1),
+              maxComplexity: Number(cc.max_cc ?? 1),
+              securityFindingCount: Number(sec.issues_detected ?? 0),
+              banditIssues: (sec.issues || []).map((iss: any) => ({
+                testId: iss.test_id,
+                severity: iss.severity,
+                confidence: iss.confidence,
+                text: iss.issue_text,
+                line: iss.line_number,
+                cwe: iss.cwe,
+                deduction: iss.deduction,
+              })),
+              radonRank: (cc.max_rank || 'A') as any,
+              functionBreakdown: cc.function_breakdown || [],
+              loc: mi.loc ?? 0,
+              sloc: mi.sloc ?? 0,
+              commentRatio: mi.comment_ratio ?? 0,
+              weights: {
+                pylint: pylint.weight ?? 0.4,
+                mi: mi.weight ?? 0.3,
+                cc: cc.weight ?? 0.15,
+                sec: sec.weight ?? 0.15,
+              },
+            },
+            deductions,
+          };
+        }
+      } catch (err) {
+        console.warn('Backend quality analysis failed, falling back to demo fixture:', err);
+      }
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 160));
     if (code.includes('high = len(arr) - 1')) {
       return {
         ...MOCK_QUALITY_DATA,
+        isDemo: true,
         compositeScore: 92.5,
         status: 'OPTIMAL',
         deductions: MOCK_QUALITY_DATA.deductions.filter((d) => d.category !== 'Correctness Defect'),
       };
     }
-    return MOCK_QUALITY_DATA;
+    return { ...MOCK_QUALITY_DATA, isDemo: true };
   }
 
   // 6. Test Suite Generation

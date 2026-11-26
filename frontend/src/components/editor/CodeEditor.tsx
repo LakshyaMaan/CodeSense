@@ -1,12 +1,28 @@
-import React from 'react';
-import Editor from '@monaco-editor/react';
+import React, { useEffect } from 'react';
+import Editor, { OnMount } from '@monaco-editor/react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 
 export const CodeEditor: React.FC = () => {
-  const { activeCode, setActiveCode, isDirty } = useWorkspace();
+  const { activeCode, setActiveCode, isDirty, registerEditorNavigator } = useWorkspace();
 
   const lineCount = activeCode.split('\n').length;
   const byteSize = new Blob([activeCode]).size;
+
+  const handleEditorMount: OnMount = (editor) => {
+    registerEditorNavigator((line: number, column: number = 1) => {
+      const targetLine = Math.max(1, line);
+      const targetCol = Math.max(1, column);
+      editor.revealLineInCenter(targetLine);
+      editor.setPosition({ lineNumber: targetLine, column: targetCol });
+      editor.focus();
+    });
+  };
+
+  useEffect(() => {
+    return () => {
+      registerEditorNavigator(() => {});
+    };
+  }, []);
 
   return (
     <div className="flex-1 flex flex-col h-full bg-[#0A0D14] overflow-hidden">
@@ -33,6 +49,7 @@ export const CodeEditor: React.FC = () => {
           theme="vs-dark"
           value={activeCode}
           onChange={(val) => setActiveCode(val || '')}
+          onMount={handleEditorMount}
           options={{
             minimap: { enabled: true, maxColumn: 80, scale: 0.75 },
             fontSize: 13,

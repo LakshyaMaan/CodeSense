@@ -5,6 +5,7 @@ interface MetricGaugeProps {
   label?: string;
   size?: 'sm' | 'md' | 'lg';
   isDegraded?: boolean;
+  isAvailable?: boolean;
 }
 
 export const MetricGauge: React.FC<MetricGaugeProps> = ({
@@ -12,10 +13,12 @@ export const MetricGauge: React.FC<MetricGaugeProps> = ({
   label = 'Quality Score',
   size = 'md',
   isDegraded = false,
+  isAvailable = true,
 }) => {
-  const clampedScore = Math.max(0, Math.min(100, Math.round(score * 10) / 10));
+  const clampedScore = isAvailable ? Math.max(0, Math.min(100, Math.round(score * 10) / 10)) : 0;
   
   const getColor = () => {
+    if (!isAvailable) return '#EF4444'; // Red
     if (isDegraded) return '#F59E0B'; // Amber
     if (clampedScore >= 85) return '#10B981'; // Emerald
     if (clampedScore >= 65) return '#F59E0B'; // Amber
@@ -61,7 +64,7 @@ export const MetricGauge: React.FC<MetricGaugeProps> = ({
             size === 'lg' ? 'text-lg' : size === 'md' ? 'text-sm' : 'text-xs'
           }`}
         >
-          {clampedScore}
+          {isAvailable ? clampedScore : 'N/A'}
         </span>
       </div>
 
@@ -69,7 +72,7 @@ export const MetricGauge: React.FC<MetricGaugeProps> = ({
         <div className="flex flex-col">
           <span className="text-xs font-medium text-text-primary leading-tight">{label}</span>
           <span className="text-[11px] text-text-muted mt-0.5">
-            {isDegraded ? 'Degraded State' : clampedScore >= 85 ? 'Optimal Health' : 'Needs Review'}
+            {!isAvailable ? 'Unavailable (Syntax Error)' : isDegraded ? 'Degraded State' : clampedScore >= 85 ? 'Optimal Health' : 'Needs Review'}
           </span>
         </div>
       )}

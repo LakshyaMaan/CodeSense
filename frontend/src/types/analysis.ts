@@ -5,17 +5,20 @@ export type ViewMode = 'dashboard' | 'workspace' | 'history';
 export type TerminalTab = 'output' | 'errors' | 'system' | 'tests';
 export type ExplanationLevel = 'beginner' | 'intermediate' | 'advanced';
 
-export type IssueSeverity = 'HIGH' | 'MEDIUM' | 'LOW' | 'INFORMATIONAL';
+export type IssueSeverity = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFORMATIONAL';
 export type FindingSource = 'AST' | 'PYLINT' | 'RADON' | 'BANDIT' | 'AI_GENERATED';
 
 export interface CodeIssue {
   id: string;
   source: FindingSource;
   severity: IssueSeverity;
+  category?: string;
   ruleId: string;
   line: number;
+  endLine?: number;
   column: number;
   message: string;
+  snippet?: string;
   suggestion?: string;
   isDeterministic: boolean;
 }
@@ -24,6 +27,10 @@ export interface ReviewData {
   executiveSummary: string;
   overallHealth: 'HEALTHY' | 'NEEDS_ATTENTION' | 'CRITICAL';
   deterministicScore: number;
+  scoreAvailable?: boolean;
+  isDemo?: boolean;
+  missingAnalyzers?: string[];
+  warningBanner?: string | null;
   issues: CodeIssue[];
   aiRecommendations: {
     id: string;
@@ -78,9 +85,10 @@ export interface ExplanationData {
 }
 
 export interface QualityMetricBreakdown {
-  pylintScore: number; // 0-10
-  maintainabilityIndex: number; // 0-100
+  pylintScore: number | null; // 0-10
+  maintainabilityIndex: number | null; // 0-100
   cyclomaticComplexity: number; // Integer average/max
+  maxComplexity?: number;
   securityFindingCount: number;
   banditIssues: {
     testId: string;
@@ -88,15 +96,37 @@ export interface QualityMetricBreakdown {
     confidence: string;
     text: string;
     line: number;
+    cwe?: string | null;
+    deduction?: number;
   }[];
   radonRank: 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+  functionBreakdown?: {
+    name: string;
+    complexity: number;
+    rank: string;
+    line_start?: number;
+    penalty: number;
+  }[];
+  loc?: number;
+  sloc?: number;
+  commentRatio?: number;
+  weights?: {
+    pylint: number;
+    mi: number;
+    cc: number;
+    sec: number;
+  };
 }
 
 export interface QualityData {
   compositeScore: number; // 0-100
-  status: 'OPTIMAL' | 'ACCEPTABLE' | 'DEGRADED';
+  scoreAvailable?: boolean;
+  status: 'OPTIMAL' | 'ACCEPTABLE' | 'DEGRADED' | 'CALCULATED' | 'DEGRADED_PARTIAL' | 'UNAVAILABLE_SYNTAX_ERROR';
   isDegraded: boolean;
+  isDemo?: boolean;
   degradedReason?: string;
+  missingAnalyzers?: string[];
+  formulaVersion?: string;
   formulaDescription: string;
   metrics: QualityMetricBreakdown;
   deductions: {

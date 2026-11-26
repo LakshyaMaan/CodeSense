@@ -30,3 +30,24 @@ class QualityScoreResponse(QualityScoreBase):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class QualityAnalysisRequest(BaseModel):
+    submission_id: Optional[uuid.UUID] = None
+    source_code: Optional[str] = None
+    language_version: Optional[str] = "Python 3.10"
+
+
+class QualityAnalysisResponse(BaseModel):
+    score_id: uuid.UUID
+    analysis_id: uuid.UUID
+    submission_id: uuid.UUID
+    composite_score: Optional[Decimal] = None
+    score_available: bool = True
+    status: str
+    formula_version: str = "1.0.0"
+    components: Dict[str, Any]
+    missing_analyzers: List[str]
+    warning_banner: Optional[str] = None
+    findings_count: int = 0
+    duration_ms: Decimal = Decimal("0.00")

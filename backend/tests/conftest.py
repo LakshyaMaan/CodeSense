@@ -78,6 +78,12 @@ class InMemoryAsyncSession:
 
     async def execute(self, stmt):
         stmt_str = str(stmt).lower()
+        param_vals = set()
+        try:
+            compiled = stmt.compile()
+            param_vals = {str(v) for v in compiled.params.values()}
+        except Exception:
+            pass
 
         # SELECT 1 health check
         if "select 1" in stmt_str:
@@ -94,42 +100,77 @@ class InMemoryAsyncSession:
         # Code Submissions queries
         if "from code_submissions" in stmt_str:
             results = list(self.store.submissions.values())
-            # Check for ID equality
             for sub in results:
-                if str(sub.id) in stmt_str:
+                if str(sub.id) in stmt_str or str(sub.id) in param_vals:
                     return MockResult([sub])
+            if "where code_submissions.id" in stmt_str:
+                return MockResult([])
             return MockResult(results)
 
         # Analysis Runs queries
         if "from analysis_runs" in stmt_str:
             results = list(self.store.analysis_runs.values())
             for run in results:
-                if str(run.id) in stmt_str:
+                if str(run.id) in stmt_str or str(run.id) in param_vals:
                     return MockResult([run])
+            matched = [r for r in results if str(r.submission_id) in stmt_str or str(r.submission_id) in param_vals]
+            if matched or "where analysis_runs." in stmt_str:
+                return MockResult(matched)
+            return MockResult(results)
+
+        # Analyzer Findings queries
+        if "from analyzer_findings" in stmt_str:
+            results = list(self.store.analyzer_findings.values())
+            matched = [
+                f for f in results
+                if str(f.analysis_run_id) in stmt_str or str(f.analysis_run_id) in param_vals
+            ]
+            if "where analyzer_findings." in stmt_str:
+                return MockResult(matched)
             return MockResult(results)
 
         # Quality Scores queries
         if "from quality_scores" in stmt_str:
             results = list(self.store.quality_scores.values())
             for qs in results:
-                if str(qs.analysis_run_id) in stmt_str or str(qs.id) in stmt_str:
+                if (
+                    str(qs.analysis_run_id) in stmt_str
+                    or str(qs.analysis_run_id) in param_vals
+                    or str(qs.id) in stmt_str
+                    or str(qs.id) in param_vals
+                ):
                     return MockResult([qs])
+            # Join via submission_id
+            for run in self.store.analysis_runs.values():
+                if (str(run.submission_id) in stmt_str or str(run.submission_id) in param_vals) and run.quality_score is not None:
+                    return MockResult([run.quality_score])
+            if "where " in stmt_str:
+                return MockResult([])
             return MockResult(results)
 
         # Conversations queries
         if "from ai_conversations" in stmt_str:
             results = list(self.store.conversations.values())
             for conv in results:
-                if str(conv.id) in stmt_str:
+                if str(conv.id) in stmt_str or str(conv.id) in param_vals:
                     return MockResult([conv])
+            if "where ai_conversations.id" in stmt_str:
+                return MockResult([])
             return MockResult(results)
 
         # Execution Runs queries
         if "from execution_runs" in stmt_str:
             results = list(self.store.execution_runs.values())
             for run in results:
-                if str(run.id) in stmt_str or str(run.submission_id) in stmt_str:
+                if (
+                    str(run.id) in stmt_str
+                    or str(run.id) in param_vals
+                    or str(run.submission_id) in stmt_str
+                    or str(run.submission_id) in param_vals
+                ):
                     return MockResult([run])
+            if "where execution_runs." in stmt_str:
+                return MockResult([])
             return MockResult(results)
 
         # Fallback empty result

@@ -1,10 +1,10 @@
 import React from 'react';
 import { useWorkspace } from '../../context/WorkspaceContext';
 import { Badge } from '../common/Badge';
-import { AlertCircle, Lightbulb, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Lightbulb, CheckCircle2, ShieldCheck, AlertTriangle, ArrowUpRight } from 'lucide-react';
 
 export const ReviewPanel: React.FC = () => {
-  const { reviewData, isAnalyzing } = useWorkspace();
+  const { reviewData, isAnalyzing, navigateToLine } = useWorkspace();
 
   if (isAnalyzing) {
     return (
@@ -17,12 +17,27 @@ export const ReviewPanel: React.FC = () => {
 
   return (
     <div className="p-4 space-y-5 overflow-y-auto h-full text-xs">
+      {/* Demo / Degraded Notice Banners */}
+      {reviewData.isDemo && (
+        <div className="bg-status-warning/10 border border-status-warning/30 text-status-warning p-2.5 rounded flex items-center space-x-2 text-[11px]">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>Backend offline: displaying illustrative demo fixtures. Start FastAPI for live deterministic analysis.</span>
+        </div>
+      )}
+
+      {reviewData.warningBanner && (
+        <div className="bg-status-warning/10 border border-status-warning/30 text-status-warning p-2.5 rounded flex items-start space-x-2 text-[11px]">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span>{reviewData.warningBanner}</span>
+        </div>
+      )}
+
       {/* Executive Health Overview */}
       <div className="bg-bg-subtle p-3 rounded border border-border-subtle space-y-2">
         <div className="flex items-center justify-between">
           <span className="font-semibold text-text-primary text-sm flex items-center space-x-1.5">
             <ShieldCheck className="w-4 h-4 text-accent-primary" />
-            <span>Executive Review Summary</span>
+            <span>Static Review Summary</span>
           </span>
           <Badge
             variant={
@@ -38,7 +53,9 @@ export const ReviewPanel: React.FC = () => {
         </div>
         <p className="text-text-secondary leading-relaxed">{reviewData.executiveSummary}</p>
         <div className="flex items-center space-x-4 pt-1 text-[11px] text-text-muted font-mono">
-          <span>Score: {reviewData.deterministicScore}/100</span>
+          <span>
+            Score: {reviewData.scoreAvailable === false ? 'Unavailable (Syntax Error)' : `${reviewData.deterministicScore}/100`}
+          </span>
           <span>•</span>
           <span>Findings: {reviewData.issues.length} detected</span>
         </div>
@@ -56,20 +73,23 @@ export const ReviewPanel: React.FC = () => {
         {reviewData.issues.length === 0 ? (
           <div className="p-4 text-center text-text-muted bg-bg-subtle rounded border border-border-subtle">
             <CheckCircle2 className="w-5 h-5 text-status-success mx-auto mb-1" />
-            <span>No static syntax, boundary, or security defects detected.</span>
+            <span>No static syntax, complexity, or security defects detected.</span>
           </div>
         ) : (
           <div className="space-y-2">
             {reviewData.issues.map((issue) => (
-              <div
+              <button
                 key={issue.id}
-                className="bg-bg-panel p-3 rounded border border-border-subtle hover:border-border-subtle/80 space-y-2 transition-colors"
+                type="button"
+                onClick={() => navigateToLine(issue.line, issue.column)}
+                title={`Jump to Line ${issue.line}:${issue.column} in editor`}
+                className="w-full text-left bg-bg-panel p-3 rounded border border-border-subtle hover:border-accent-primary/60 space-y-2 transition-colors cursor-pointer group"
               >
                 <div className="flex items-start justify-between">
-                  <div className="flex items-center space-x-2">
+                  <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                     <Badge
                       variant={
-                        issue.severity === 'HIGH'
+                        issue.severity === 'CRITICAL' || issue.severity === 'HIGH'
                           ? 'high'
                           : issue.severity === 'MEDIUM'
                           ? 'medium'
@@ -83,16 +103,23 @@ export const ReviewPanel: React.FC = () => {
                     <span className="font-mono text-text-primary text-[11px] font-semibold">
                       {issue.ruleId}
                     </span>
-                    <span className="text-text-muted font-mono text-[11px]">
-                      Line {issue.line}:{issue.column}
+                    <span className="text-accent-primary font-mono text-[11px] flex items-center space-x-0.5 group-hover:underline">
+                      <span>Line {issue.line}:{issue.column}</span>
+                      <ArrowUpRight className="w-3 h-3" />
                     </span>
                   </div>
-                  <span className="text-[10px] text-text-muted font-mono uppercase bg-bg-subtle px-1.5 py-0.5 rounded">
+                  <span className="text-[10px] text-text-muted font-mono uppercase bg-bg-subtle px-1.5 py-0.5 rounded shrink-0">
                     {issue.source}
                   </span>
                 </div>
 
                 <p className="text-text-secondary leading-relaxed">{issue.message}</p>
+
+                {issue.snippet && (
+                  <pre className="bg-[#0A0D14] p-2 rounded border border-border-subtle/50 text-text-code font-mono text-[11px] overflow-x-auto">
+                    {issue.snippet}
+                  </pre>
+                )}
 
                 {issue.suggestion && (
                   <div className="bg-bg-subtle p-2 rounded border border-border-subtle/50 text-text-code font-mono text-[11px] flex items-start space-x-1.5">
@@ -100,7 +127,7 @@ export const ReviewPanel: React.FC = () => {
                     <span>{issue.suggestion}</span>
                   </div>
                 )}
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -115,26 +142,32 @@ export const ReviewPanel: React.FC = () => {
           <Badge variant="ai">LLM Reasoning</Badge>
         </div>
 
-        <div className="space-y-2">
-          {reviewData.aiRecommendations.map((rec) => (
-            <div
-              key={rec.id}
-              className="bg-bg-panel p-3 rounded border border-accent-ai/20 space-y-1.5"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-text-primary">{rec.title}</span>
-                <span className="text-[10px] text-accent-ai uppercase bg-accent-ai/10 px-1.5 py-0.5 rounded">
-                  {rec.category}
-                </span>
+        {reviewData.aiRecommendations.length === 0 ? (
+          <div className="p-3 bg-bg-panel rounded border border-border-subtle text-text-muted text-[11px]">
+            All findings displayed above are produced strictly by deterministic static analyzers (AST, Pylint, Radon, Bandit). Generative AI reasoning integration is scheduled for Phase 8.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {reviewData.aiRecommendations.map((rec) => (
+              <div
+                key={rec.id}
+                className="bg-bg-panel p-3 rounded border border-accent-ai/20 space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-text-primary">{rec.title}</span>
+                  <span className="text-[10px] text-accent-ai uppercase bg-accent-ai/10 px-1.5 py-0.5 rounded">
+                    {rec.category}
+                  </span>
+                </div>
+                <p className="text-text-secondary leading-relaxed">{rec.description}</p>
+                <div className="flex items-start space-x-1.5 text-text-muted text-[11px] pt-1">
+                  <Lightbulb className="w-3.5 h-3.5 text-status-warning shrink-0 mt-0.5" />
+                  <span>Rationale: {rec.rationale}</span>
+                </div>
               </div>
-              <p className="text-text-secondary leading-relaxed">{rec.description}</p>
-              <div className="flex items-start space-x-1.5 text-text-muted text-[11px] pt-1">
-                <Lightbulb className="w-3.5 h-3.5 text-status-warning shrink-0 mt-0.5" />
-                <span>Rationale: {rec.rationale}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

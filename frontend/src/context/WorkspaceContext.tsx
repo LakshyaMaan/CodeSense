@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useRef, ReactNode } from 'react';
 import {
   AnalysisTab,
   ViewMode,
@@ -73,6 +73,8 @@ interface WorkspaceContextType {
   sendAssistantMessage: (text: string) => void;
   restoreHistoryItem: (item: SubmissionHistoryItem) => void;
   createNewSession: () => void;
+  registerEditorNavigator: (fn: (line: number, column?: number) => void) => void;
+  navigateToLine: (line: number, column?: number) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextType | undefined>(undefined);
@@ -105,6 +107,18 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [history, setHistory] = useState<SubmissionHistoryItem[]>(MOCK_HISTORY);
   const [sessions] = useState<CodeSession[]>(MOCK_SESSIONS);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
+
+  const editorNavigatorRef = useRef<((line: number, column?: number) => void) | null>(null);
+
+  const registerEditorNavigator = (fn: (line: number, column?: number) => void) => {
+    editorNavigatorRef.current = fn;
+  };
+
+  const navigateToLine = (line: number, column: number = 1) => {
+    if (editorNavigatorRef.current) {
+      editorNavigatorRef.current(line, column);
+    }
+  };
 
   const loadExample = (key: string) => {
     if (CODE_EXAMPLES[key]) {
@@ -288,6 +302,8 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         sendAssistantMessage,
         restoreHistoryItem,
         createNewSession,
+        registerEditorNavigator,
+        navigateToLine,
       }}
     >
       {children}

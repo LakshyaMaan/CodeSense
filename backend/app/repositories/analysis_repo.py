@@ -33,3 +33,12 @@ class AnalysisRepository(BaseRepository[AnalysisRun]):
         self.session.add(finding)
         await self.session.flush()
         return finding
+
+    async def get_findings_by_analysis(self, analysis_id: uuid.UUID) -> List[AnalyzerFinding]:
+        stmt = (
+            select(AnalyzerFinding)
+            .where(AnalyzerFinding.analysis_run_id == analysis_id)
+            .order_by(AnalyzerFinding.line_start.asc())
+        )
+        result = await self.session.execute(stmt)
+        return list(result.scalars().all())

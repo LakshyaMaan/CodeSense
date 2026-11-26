@@ -13,3 +13,14 @@ class QualityRepository(BaseRepository[QualityScore]):
         stmt = select(QualityScore).where(QualityScore.analysis_run_id == analysis_run_id)
         result = await self.session.execute(stmt)
         return result.scalars().first()
+
+    async def get_latest_by_submission(self, submission_id: uuid.UUID) -> Optional[QualityScore]:
+        from app.models.analysis import AnalysisRun
+        stmt = (
+            select(QualityScore)
+            .join(AnalysisRun, QualityScore.analysis_run_id == AnalysisRun.id)
+            .where(AnalysisRun.submission_id == submission_id)
+            .order_by(QualityScore.created_at.desc())
+        )
+        result = await self.session.execute(stmt)
+        return result.scalars().first()
