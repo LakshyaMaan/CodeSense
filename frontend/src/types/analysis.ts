@@ -132,7 +132,7 @@ export interface TestSuiteData {
 
 export interface ExecutionRunResult {
   runId: string;
-  status: 'SUCCESS' | 'TIMEOUT' | 'OOM' | 'UNKNOWN_TERMINATION' | 'SYSTEM_ERROR';
+  status: 'SUCCESS' | 'TIMEOUT' | 'OOM' | 'UNKNOWN_TERMINATION' | 'SYSTEM_ERROR' | 'RUNTIME_ERROR';
   exitCode: number;
   stdout: string;
   stderr: string;

@@ -4,6 +4,14 @@ from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
+class ExecutionRequest(BaseModel):
+    submission_id: Optional[uuid.UUID] = None
+    source_code: Optional[str] = None
+    language_version: Optional[str] = "Python 3.10"
+    stdin_data: Optional[str] = Field(default="", max_length=16384)
+    timeout_seconds: Optional[float] = Field(default=5.0, ge=0.5, le=10.0)
+    memory_limit: Optional[str] = "256m"
+
 class ExecutionRunCreate(BaseModel):
     submission_id: uuid.UUID
     status: str = Field(..., max_length=32)
@@ -18,6 +26,7 @@ class ExecutionRunCreate(BaseModel):
 
 class ExecutionRunResponse(BaseModel):
     id: uuid.UUID
+    execution_id: Optional[uuid.UUID] = None
     submission_id: uuid.UUID
     status: str
     exit_code: int

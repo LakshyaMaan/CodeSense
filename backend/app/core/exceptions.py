@@ -94,6 +94,26 @@ class CSRFValidationException(ProblemDetailsException):
         )
 
 
+class ValidationException(ProblemDetailsException):
+    def __init__(self, detail: str):
+        super().__init__(
+            status=422,
+            title="Validation Error",
+            detail=detail,
+            type_="https://codesense.dev/errors/validation-error",
+        )
+
+
+class ResourceNotFoundException(ProblemDetailsException):
+    def __init__(self, detail: str):
+        super().__init__(
+            status=404,
+            title="Resource Not Found",
+            detail=detail,
+            type_="https://codesense.dev/errors/not-found",
+        )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     """Registers global exception handlers enforcing RFC 9457 responses."""
     

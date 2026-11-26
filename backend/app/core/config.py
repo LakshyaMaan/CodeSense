@@ -39,7 +39,11 @@ class Settings(BaseSettings):
     EXECUTION_TIMEOUT_SOFT_SECONDS: float = 5.0
     EXECUTION_TIMEOUT_HARD_SECONDS: float = 5.5
     EXECUTION_MEMORY_LIMIT: str = "256m"
-    EXECUTION_CPU_QUOTA: float = 1.0
+    EXECUTION_CPU_QUOTA: float = 0.5
+    EXECUTION_PIDS_LIMIT: int = 32
+    EXECUTION_TMPFS_LIMIT: str = "32m"
+    EXECUTION_OUTPUT_LIMIT_BYTES: int = 65536
+    MAX_CONCURRENT_CONTAINERS: int = 5
 
     model_config = SettingsConfigDict(
         env_file=".env",

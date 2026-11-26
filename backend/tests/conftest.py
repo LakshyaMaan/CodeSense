@@ -10,6 +10,7 @@ from app.models.submission import CodeSubmission
 from app.models.analysis import AnalysisRun, AnalyzerFinding
 from app.models.quality import QualityScore
 from app.models.chat import AIConversation, ChatMessage
+from app.models.execution import ExecutionRun
 
 
 class InMemoryDataStore:
@@ -24,6 +25,7 @@ class InMemoryDataStore:
         self.quality_scores: Dict[uuid.UUID, QualityScore] = {}
         self.conversations: Dict[uuid.UUID, AIConversation] = {}
         self.chat_messages: Dict[uuid.UUID, ChatMessage] = {}
+        self.execution_runs: Dict[uuid.UUID, ExecutionRun] = {}
 
         # Default local workspace
         def_id = uuid.uuid4()
@@ -122,6 +124,14 @@ class InMemoryAsyncSession:
                     return MockResult([conv])
             return MockResult(results)
 
+        # Execution Runs queries
+        if "from execution_runs" in stmt_str:
+            results = list(self.store.execution_runs.values())
+            for run in results:
+                if str(run.id) in stmt_str or str(run.submission_id) in stmt_str:
+                    return MockResult([run])
+            return MockResult(results)
+
         # Fallback empty result
         return MockResult([])
 
@@ -163,6 +173,8 @@ class InMemoryAsyncSession:
             self.store.chat_messages[instance.id] = instance
             if instance.conversation_id in self.store.conversations:
                 self.store.conversations[instance.conversation_id].messages.append(instance)
+        elif isinstance(instance, ExecutionRun):
+            self.store.execution_runs[instance.id] = instance
 
     async def flush(self):
         pass
