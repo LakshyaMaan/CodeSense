@@ -26,6 +26,7 @@ export const Header: React.FC = () => {
     setIsAssistantOpen,
     showDiff,
     setShowDiff,
+    ollamaStatus,
   } = useWorkspace();
 
   return (
@@ -55,7 +56,9 @@ export const Header: React.FC = () => {
           </select>
         </div>
 
-        <Badge variant="demo">DEMO / MOCK DATA</Badge>
+        <Badge variant={ollamaStatus.available ? 'ai' : 'demo'}>
+          {ollamaStatus.available ? `AI READY (${ollamaStatus.configured_model})` : 'AI OFFLINE'}
+        </Badge>
       </div>
 
       {/* Center: Core Action Buttons */}

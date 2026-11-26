@@ -11,6 +11,7 @@ from app.models.analysis import AnalysisRun, AnalyzerFinding
 from app.models.quality import QualityScore
 from app.models.chat import AIConversation, ChatMessage
 from app.models.execution import ExecutionRun
+from app.models.patch import CodePatch
 
 
 class InMemoryDataStore:
@@ -26,6 +27,7 @@ class InMemoryDataStore:
         self.conversations: Dict[uuid.UUID, AIConversation] = {}
         self.chat_messages: Dict[uuid.UUID, ChatMessage] = {}
         self.execution_runs: Dict[uuid.UUID, ExecutionRun] = {}
+        self.patches: Dict[uuid.UUID, CodePatch] = {}
 
         # Default local workspace
         def_id = uuid.uuid4()
@@ -173,6 +175,17 @@ class InMemoryAsyncSession:
                 return MockResult([])
             return MockResult(results)
 
+        # Code Patches queries
+        if "from code_patches" in stmt_str:
+            results = list(self.store.patches.values())
+            matched = [
+                p for p in results
+                if str(p.id) in param_vals or str(p.submission_id) in param_vals
+            ]
+            if "where code_patches." in stmt_str:
+                return MockResult(matched)
+            return MockResult(results)
+
         # Fallback empty result
         return MockResult([])
 
@@ -216,6 +229,8 @@ class InMemoryAsyncSession:
                 self.store.conversations[instance.conversation_id].messages.append(instance)
         elif isinstance(instance, ExecutionRun):
             self.store.execution_runs[instance.id] = instance
+        elif isinstance(instance, CodePatch):
+            self.store.patches[instance.id] = instance
 
     async def flush(self):
         pass

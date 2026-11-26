@@ -20,6 +20,20 @@ export const ExplanationPanel: React.FC = () => {
 
   return (
     <div className="p-4 space-y-5 overflow-y-auto h-full text-xs">
+      {/* AI Offline / Provenance Notice */}
+      {explanationData.aiAvailable === false && (
+        <div className="bg-status-warning/10 border border-status-warning/30 text-status-warning p-2.5 rounded text-[11px]">
+          Local AI explanation offline: {explanationData.aiErrorDetail || 'Start Ollama to generate tailored Beginner/Intermediate/Advanced explanations.'}
+        </div>
+      )}
+
+      {explanationData.aiProvenance && (
+        <div className="bg-bg-subtle px-3 py-1.5 rounded border border-border-subtle flex items-center justify-between text-[11px] text-text-muted font-mono">
+          <span>Model: {explanationData.aiProvenance.model}</span>
+          <span>{explanationData.aiProvenance.contextScope}</span>
+        </div>
+      )}
+
       {/* Level Selector Tabs */}
       <div className="flex items-center justify-between border-b border-border-subtle pb-2">
         <span className="font-semibold text-text-primary text-sm flex items-center space-x-1.5">

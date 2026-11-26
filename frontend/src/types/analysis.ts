@@ -23,8 +23,24 @@ export interface CodeIssue {
   isDeterministic: boolean;
 }
 
+export interface AIProvenance {
+  isAiGenerated: boolean;
+  model: string;
+  contextScope: 'FULL_SOURCE' | 'PARTIAL_SLICED' | 'EMPTY' | 'NO_CODE';
+  analyzedLineRange?: [number, number] | null;
+  totalSubmissionLines: number;
+  omittedLineCount: number;
+  provenanceNotice: string;
+  degradedAnalyzers?: string[];
+  missingContext?: string[];
+}
+
 export interface ReviewData {
   executiveSummary: string;
+  aiExecutiveSummary?: string;
+  aiAvailable?: boolean;
+  aiErrorDetail?: string;
+  aiProvenance?: AIProvenance;
   overallHealth: 'HEALTHY' | 'NEEDS_ATTENTION' | 'CRITICAL';
   deterministicScore: number;
   scoreAvailable?: boolean;
@@ -48,13 +64,28 @@ export interface DebugData {
   failingLine: number;
   traceback: string[];
   rootCause: string;
+  whatHappened?: string;
+  failingLocation?: string;
+  pythonConcept?: string;
+  changesSummary?: string[];
   suggestedPatch: string; // Corrected full code or replacement
+  unifiedDiff?: string;
   patchExplanation: string;
+  validationStatus?: 'AST_VALIDATED' | 'AST_VALIDATION_FAILED' | 'GENERATION_FAILED';
   isVerified: boolean;
+  astValidated?: boolean;
+  astErrorDetail?: string;
+  disclaimer?: string;
+  aiAvailable?: boolean;
+  aiErrorDetail?: string;
+  aiProvenance?: AIProvenance;
 }
 
 export interface ExplanationData {
   summary: string;
+  aiAvailable?: boolean;
+  aiErrorDetail?: string;
+  aiProvenance?: AIProvenance;
   complexity: {
     time: string;
     space: string;

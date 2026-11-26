@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useRef, useEffect, ReactNode } from 'react';
 import {
   AnalysisTab,
   ViewMode,
@@ -12,7 +12,7 @@ import {
   ExecutionRunResult,
 } from '../types/analysis';
 import { CodeSession, SubmissionHistoryItem } from '../types/session';
-import { ChatMessage } from '../types/chat';
+import { ChatMessage, OllamaStatus } from '../types/chat';
 import {
   CODE_EXAMPLES,
   MOCK_REVIEW_DATA,
@@ -49,10 +49,13 @@ interface WorkspaceContextType {
   loadExample: (key: string) => void;
   isDirty: boolean;
 
-  // Analysis State
+  // Async & Engine State
   isAnalyzing: boolean;
   analysisMessage: string;
   isRunning: boolean;
+  isAssistantStreaming: boolean;
+  ollamaStatus: OllamaStatus;
+  refreshOllamaStatus: () => Promise<void>;
 
   // Data
   reviewData: ReviewData;
@@ -70,7 +73,8 @@ interface WorkspaceContextType {
   runAnalysis: (tab?: AnalysisTab) => Promise<void>;
   applyCorrectionPatch: () => void;
   rejectCorrectionPatch: () => void;
-  sendAssistantMessage: (text: string) => void;
+  sendAssistantMessage: (text: string) => Promise<void>;
+  stopAssistantStream: () => void;
   restoreHistoryItem: (item: SubmissionHistoryItem) => void;
   createNewSession: () => void;
   registerEditorNavigator: (fn: (line: number, column?: number) => void) => void;
@@ -83,7 +87,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [viewMode, setViewMode] = useState<ViewMode>('workspace');
   const [activeAnalysisTab, setActiveAnalysisTab] = useState<AnalysisTab>('review');
   const [activeTerminalTab, setActiveTerminalTab] = useState<TerminalTab>('output');
-  const [explanationLevel, setExplanationLevel] = useState<ExplanationLevel>('intermediate');
+  const [explanationLevel, setExplanationLevelState] = useState<ExplanationLevel>('intermediate');
   const [isAssistantOpen, setIsAssistantOpen] = useState<boolean>(false);
   const [showDiff, setShowDiff] = useState<boolean>(false);
 
@@ -92,10 +96,18 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [activeCode, setActiveCode] = useState<string>(CODE_EXAMPLES.binary_search_bug.code);
   const [isDirty, setIsDirty] = useState<boolean>(false);
 
-  // Async indicators
+  // Async indicators & Engine Status
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [analysisMessage, setAnalysisMessage] = useState<string>('');
   const [isRunning, setIsRunning] = useState<boolean>(false);
+  const [isAssistantStreaming, setIsAssistantStreaming] = useState<boolean>(false);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus>({
+    available: false,
+    status: 'CHECKING',
+    configured_model: 'qwen2.5-coder:3b',
+    detail: 'Checking local Ollama service...',
+  });
 
   // Domain data
   const [reviewData, setReviewData] = useState<ReviewData>(MOCK_REVIEW_DATA);
@@ -109,6 +121,17 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(INITIAL_CHAT_MESSAGES);
 
   const editorNavigatorRef = useRef<((line: number, column?: number) => void) | null>(null);
+  const chatAbortRef = useRef<AbortController | null>(null);
+
+  const refreshOllamaStatus = async () => {
+    await apiService.checkHealth();
+    const status = await apiService.checkOllamaStatus();
+    setOllamaStatus(status);
+  };
+
+  useEffect(() => {
+    refreshOllamaStatus();
+  }, []);
 
   const registerEditorNavigator = (fn: (line: number, column?: number) => void) => {
     editorNavigatorRef.current = fn;
@@ -120,15 +143,24 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     }
   };
 
+  const setExplanationLevel = (level: ExplanationLevel) => {
+    setExplanationLevelState(level);
+    if (activeAnalysisTab === 'explain') {
+      setIsAnalyzing(true);
+      apiService
+        .getCodeExplanation(activeCode, level)
+        .then(setExplanationData)
+        .finally(() => setIsAnalyzing(false));
+    }
+  };
+
   const loadExample = (key: string) => {
     if (CODE_EXAMPLES[key]) {
       setCurrentExampleKey(key);
       setActiveCode(CODE_EXAMPLES[key].code);
       setIsDirty(false);
       setShowDiff(false);
-      // Refresh mock states for active code
       apiService.getCodeReview(CODE_EXAMPLES[key].code).then(setReviewData);
-      apiService.getDebugAnalysis(CODE_EXAMPLES[key].code).then(setDebugData);
       apiService.getQualityMetrics(CODE_EXAMPLES[key].code).then(setQualityData);
       apiService.getAutomatedTests(CODE_EXAMPLES[key].code).then(setTestSuiteData);
     }
@@ -141,7 +173,6 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       setExecutionResult(res);
       setActiveTerminalTab(res.exitCode === 0 ? 'output' : 'errors');
 
-      // Append to local history
       const newHistoryItem: SubmissionHistoryItem = {
         id: `sub-${Date.now()}`,
         sessionId: 'sess-active',
@@ -171,7 +202,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         const res = await apiService.getCodeReview(activeCode);
         setReviewData(res);
       } else if (tab === 'debug') {
-        const res = await apiService.getDebugAnalysis(activeCode);
+        const res = await apiService.getDebugAnalysis(activeCode, executionResult);
         setDebugData(res);
       } else if (tab === 'explain') {
         const res = await apiService.getCodeExplanation(activeCode, explanationLevel);
@@ -194,14 +225,11 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       setActiveCode(debugData.suggestedPatch);
       setIsDirty(true);
       setShowDiff(false);
-      // Trigger instant update to reflect solved issue
       apiService.getCodeReview(debugData.suggestedPatch).then(setReviewData);
-      apiService.getDebugAnalysis(debugData.suggestedPatch).then(setDebugData);
       apiService.getQualityMetrics(debugData.suggestedPatch).then(setQualityData);
-      apiService.getAutomatedTests(debugData.suggestedPatch).then(setTestSuiteData);
       apiService.executeCode(debugData.suggestedPatch).then((res) => {
         setExecutionResult(res);
-        setActiveTerminalTab('output');
+        setActiveTerminalTab(res.exitCode === 0 ? 'output' : 'errors');
       });
     }
   };
@@ -210,11 +238,21 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     setShowDiff(false);
   };
 
-  const sendAssistantMessage = (text: string) => {
-    if (!text.trim()) return;
+  const stopAssistantStream = () => {
+    if (chatAbortRef.current) {
+      chatAbortRef.current.abort();
+      chatAbortRef.current = null;
+    }
+    setIsAssistantStreaming(false);
+  };
 
+  const sendAssistantMessage = async (text: string) => {
+    if (!text.trim() || isAssistantStreaming) return;
+
+    const userMsgId = `msg-user-${Date.now()}`;
+    const assistantMsgId = `msg-ai-${Date.now() + 1}`;
     const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
+      id: userMsgId,
       role: 'user',
       content: text,
       timestamp: new Date().toLocaleTimeString(),
@@ -222,29 +260,130 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
       contextScope: 'active_file',
     };
 
-    setChatMessages((prev) => [...prev, userMsg]);
+    const placeholderBotMsg: ChatMessage = {
+      id: assistantMsgId,
+      role: 'assistant',
+      content: '',
+      timestamp: new Date().toLocaleTimeString(),
+      isStreaming: true,
+      model: ollamaStatus.configured_model,
+      provenance: 'LLM_REASONING',
+    };
 
-    // Simulated contextual streaming response
-    setTimeout(() => {
-      let replyContent = "I've analyzed your question against the active file and static AST findings.";
-      if (text.toLowerCase().includes('fix') || text.toLowerCase().includes('patch')) {
-        replyContent = `To fix the IndexError in \`binary_search.py\`, change line 18 from \`high = len(arr)\` to \`high = len(arr) - 1\`. In the Debugging tab, you can view the side-by-side Diff and click 'Apply Correction' to verify it.`;
-      } else if (text.toLowerCase().includes('complexity') || text.toLowerCase().includes('time')) {
-        replyContent = `The time complexity is O(log n) because the interval [low, high] is bisected each iteration. Auxiliary space is O(1) as memory does not scale with array size.`;
-      } else {
-        replyContent = `Analysis of \`${currentExampleKey}\`: Composite quality score is ${qualityData.compositeScore}/100. Pylint rating: ${qualityData.metrics.pylintScore}/10. ${reviewData.issues.length} deterministic findings detected.`;
-      }
+    setChatMessages((prev) => [...prev, userMsg, placeholderBotMsg]);
+    setIsAssistantStreaming(true);
 
-      const botMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
-        role: 'assistant',
-        content: replyContent,
-        timestamp: new Date().toLocaleTimeString(),
-        provenance: 'LLM_REASONING',
-        contextScope: 'active_file',
-      };
-      setChatMessages((prev) => [...prev, botMsg]);
-    }, 400);
+    const abortController = new AbortController();
+    chatAbortRef.current = abortController;
+
+    const isBackendLive = await apiService.checkHealth();
+    if (!isBackendLive) {
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                isStreaming: false,
+                isError: true,
+                content: 'Backend API is offline. Start FastAPI and Ollama to chat with CodeSense Assistant.',
+              }
+            : m
+        )
+      );
+      setIsAssistantStreaming(false);
+      return;
+    }
+
+    try {
+      await apiService.streamAssistantChat(
+        {
+          conversationId,
+          sourceCode: activeCode,
+          message: text,
+          executionResult,
+          reviewIssues: reviewData.issues,
+          qualitySummary: {
+            composite_score: qualityData.compositeScore,
+            status: qualityData.status,
+          },
+        },
+        {
+          onMeta: (meta) => {
+            if (meta.conversation_id) setConversationId(meta.conversation_id);
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      model: meta.model || ollamaStatus.configured_model,
+                      contextScope: meta.context_scope,
+                      analyzedLineRange: meta.analyzed_line_range,
+                      omittedLineCount: meta.omitted_line_count,
+                      provenanceNotice: meta.provenance_notice,
+                      referencedLines: meta.analyzed_line_range || undefined,
+                    }
+                  : m
+              )
+            );
+          },
+          onToken: (chunk) => {
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId ? { ...m, content: m.content + chunk } : m
+              )
+            );
+          },
+          onDone: (done) => {
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      isStreaming: false,
+                      model: done.model || m.model,
+                      content: m.content || '[Empty completion returned]',
+                    }
+                  : m
+              )
+            );
+          },
+          onError: (err) => {
+            setChatMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantMsgId
+                  ? {
+                      ...m,
+                      isStreaming: false,
+                      isError: true,
+                      content: `AI Service Offline (${err.code}): ${err.message}`,
+                    }
+                  : m
+              )
+            );
+          },
+        },
+        abortController.signal
+      );
+    } catch (err: any) {
+      const wasAborted = err?.name === 'AbortError';
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          m.id === assistantMsgId
+            ? {
+                ...m,
+                isStreaming: false,
+                isError: !wasAborted,
+                content: wasAborted
+                  ? (m.content ? `${m.content}\n\n[Generation stopped by user]` : '[Generation stopped by user]')
+                  : `Stream failed: ${err?.message || 'Unknown connection error.'}`,
+              }
+            : m
+        )
+      );
+    } finally {
+      chatAbortRef.current = null;
+      setIsAssistantStreaming(false);
+    }
   };
 
   const restoreHistoryItem = (item: SubmissionHistoryItem) => {
@@ -260,6 +399,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
     setActiveCode(newCode);
     setCurrentExampleKey('custom');
     setIsDirty(false);
+    setConversationId(null);
     setViewMode('workspace');
   };
 
@@ -286,6 +426,9 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         isAnalyzing,
         analysisMessage,
         isRunning,
+        isAssistantStreaming,
+        ollamaStatus,
+        refreshOllamaStatus,
         reviewData,
         debugData,
         explanationData,
@@ -300,6 +443,7 @@ export const WorkspaceProvider: React.FC<{ children: ReactNode }> = ({ children 
         applyCorrectionPatch,
         rejectCorrectionPatch,
         sendAssistantMessage,
+        stopAssistantStream,
         restoreHistoryItem,
         createNewSession,
         registerEditorNavigator,

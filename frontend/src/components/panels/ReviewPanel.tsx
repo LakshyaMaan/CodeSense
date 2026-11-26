@@ -133,19 +133,40 @@ export const ReviewPanel: React.FC = () => {
         )}
       </div>
 
-      {/* AI Recommendations Section */}
+      {/* AI Summary & Optimization Section */}
       <div className="space-y-3 pt-2">
         <div className="flex items-center justify-between border-b border-border-subtle pb-1">
           <span className="font-medium text-accent-ai uppercase tracking-wider text-[11px]">
-            AI Optimization Recommendations
+            AI Review Summary & Refactoring Advice
           </span>
-          <Badge variant="ai">LLM Reasoning</Badge>
+          <Badge variant="ai">
+            {reviewData.aiProvenance?.model ? `AI: ${reviewData.aiProvenance.model}` : 'LLM Reasoning'}
+          </Badge>
         </div>
 
-        {reviewData.aiRecommendations.length === 0 ? (
-          <div className="p-3 bg-bg-panel rounded border border-border-subtle text-text-muted text-[11px]">
-            All findings displayed above are produced strictly by deterministic static analyzers (AST, Pylint, Radon, Bandit). Generative AI reasoning integration is scheduled for Phase 8.
+        {reviewData.aiProvenance?.contextScope === 'PARTIAL_SLICED' && (
+          <div className="bg-status-info/10 border border-status-info/30 text-status-info p-2 rounded text-[11px] font-mono">
+            {reviewData.aiProvenance.provenanceNotice}
           </div>
+        )}
+
+        {reviewData.aiAvailable === false ? (
+          <div className="p-3 bg-bg-panel rounded border border-border-subtle text-text-muted text-[11px] space-y-1">
+            <span className="text-status-warning font-semibold block">Local AI Assistant Offline</span>
+            <span>{reviewData.aiErrorDetail || 'Start local Ollama service to generate AI executive summaries. Deterministic findings and scores above remain unaffected.'}</span>
+          </div>
+        ) : reviewData.aiExecutiveSummary ? (
+          <div className="bg-bg-panel p-3 rounded border border-accent-ai/20 text-text-secondary leading-relaxed">
+            {reviewData.aiExecutiveSummary}
+          </div>
+        ) : null}
+
+        {reviewData.aiRecommendations.length === 0 ? (
+          reviewData.aiAvailable !== false && (
+            <div className="p-3 bg-bg-panel rounded border border-border-subtle text-text-muted text-[11px]">
+              All findings displayed above are produced strictly by deterministic static analyzers (AST, Pylint, Radon, Bandit).
+            </div>
+          )
         ) : (
           <div className="space-y-2">
             {reviewData.aiRecommendations.map((rec) => (

@@ -31,8 +31,14 @@ class Settings(BaseSettings):
 
     # Ollama LLM Service
     OLLAMA_HOST: str = "http://127.0.0.1:11434"
-    OLLAMA_MODEL: str = "qwen2.5-coder:7b"
-    OLLAMA_TIMEOUT_SECONDS: float = 60.0
+    OLLAMA_MODEL: str = "qwen2.5-coder:3b"
+    OLLAMA_CONNECT_TIMEOUT: float = 5.0
+    OLLAMA_TIMEOUT_SECONDS: float = 120.0
+    OLLAMA_STREAM_INACTIVITY_TIMEOUT: float = 30.0
+    OLLAMA_MAX_CONCURRENCY: int = 2
+    OLLAMA_DEFAULT_TEMPERATURE: float = 0.2
+    OLLAMA_MAX_TOKENS: int = 1024
+    AI_CONTEXT_BUDGET_TOKENS: int = 3000
 
     # Sandboxed Runner
     DOCKER_RUNNER_IMAGE: str = "codesense-runner:latest"

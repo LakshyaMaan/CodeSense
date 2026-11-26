@@ -5,6 +5,7 @@ from app.api.v1.endpoints.submissions import router as submissions_router
 from app.api.v1.endpoints.analysis import router as analysis_router
 from app.api.v1.endpoints.chat import router as chat_router
 from app.api.v1.endpoints.execution import router as execution_router
+from app.api.v1.endpoints.ai import router as ai_router
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -14,3 +15,4 @@ api_router.include_router(submissions_router)
 api_router.include_router(analysis_router)
 api_router.include_router(chat_router)
 api_router.include_router(execution_router)
+api_router.include_router(ai_router)

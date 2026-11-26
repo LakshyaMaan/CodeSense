@@ -8,6 +8,7 @@ from app.middleware.correlation import CorrelationIdMiddleware
 from app.middleware.size_limit import PayloadSizeLimitMiddleware
 from app.middleware.security import LocalSecurityMiddleware
 from app.api.v1.router import api_router
+from app.services.ai.ollama_client import ollama_client
 
 
 @asynccontextmanager
@@ -16,6 +17,7 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing CodeSense Backend (Option A: Single-User Local Engine)...")
     logger.info(f"Allowed Hosts: {settings.ALLOWED_HOSTS} | CORS Origins: {settings.CORS_ORIGINS}")
     yield
+    await ollama_client.close()
     logger.info("CodeSense Backend shutdown complete.")
 
 
